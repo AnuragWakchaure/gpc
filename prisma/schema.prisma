@@ -1,0 +1,130 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}
+
+enum AdminRole {
+  SUPER_ADMIN
+  ADMIN
+  REVIEWER
+}
+
+enum SubmissionStatus {
+  DRAFT
+  PENDING
+  UNDER_REVIEW
+  APPROVED
+  REJECTED
+  CORRECTION_REQUESTED
+}
+
+enum SectionCompletionStatus {
+  NOT_STARTED
+  IN_PROGRESS
+  COMPLETED
+}
+
+model Admin {
+  id            String              @id @default(cuid())
+  name          String
+  email         String              @unique
+  password_hash String
+  role          AdminRole           @default(ADMIN)
+  created_at    DateTime            @default(now())
+  history_logs  SubmissionHistory[]
+
+  @@map("admins")
+}
+
+model GramPanchayatSubmission {
+  id                  String              @id @default(cuid())
+  submission_number   String              @unique
+  resume_token_hash   String
+  gram_panchayat_name String
+  village_name        String
+  district            String
+  taluka              String
+  contact_person      String
+  mobile_number       String
+  email               String?
+  status              SubmissionStatus    @default(DRAFT)
+  correction_remarks  String?
+  submitted_at        DateTime?
+  created_at          DateTime            @default(now())
+  updated_at          DateTime            @updatedAt
+
+  sections            SubmissionSection[]
+  files               UploadedFile[]
+  history             SubmissionHistory[]
+
+  @@index([district])
+  @@index([taluka])
+  @@index([village_name])
+  @@index([status])
+  @@index([submitted_at])
+  @@map("gram_panchayat_submissions")
+}
+
+model SubmissionSection {
+  id                String                  @id @default(cuid())
+  submission_id     String
+  section_number    Int
+  section_name      String
+  section_data      Json                    @default("{}")
+  completion_status SectionCompletionStatus @default(NOT_STARTED)
+  updated_at        DateTime                @updatedAt
+
+  submission        GramPanchayatSubmission @relation(fields: [submission_id], references: [id], onDelete: Cascade)
+  files             UploadedFile[]
+
+  @@unique([submission_id, section_name])
+  @@index([submission_id, section_number])
+  @@map("submission_sections")
+}
+
+model UploadedFile {
+  id                String                  @id @default(cuid())
+  submission_id     String
+  section_id        String?
+  section_name      String
+  field_key         String
+  original_filename String
+  public_id         String                  @unique
+  secure_url        String
+  resource_type     String
+  format            String
+  file_size         Int
+  access_mode       String                  @default("public")
+  file_hash         String?
+  uploaded_at       DateTime                @default(now())
+
+  submission        GramPanchayatSubmission @relation(fields: [submission_id], references: [id], onDelete: Cascade)
+  section           SubmissionSection?      @relation(fields: [section_id], references: [id], onDelete: SetNull)
+
+  @@index([submission_id])
+  @@index([section_id])
+  @@index([submission_id, section_name, field_key])
+  @@map("uploaded_files")
+}
+
+model SubmissionHistory {
+  id                  String                  @id @default(cuid())
+  submission_id       String
+  previous_status     SubmissionStatus?
+  new_status          SubmissionStatus
+  remarks             String?
+  changed_by          String
+  changed_by_admin_id String?
+  created_at          DateTime                @default(now())
+
+  submission          GramPanchayatSubmission @relation(fields: [submission_id], references: [id], onDelete: Cascade)
+  admin               Admin?                  @relation(fields: [changed_by_admin_id], references: [id], onDelete: SetNull)
+
+  @@index([submission_id, created_at])
+  @@map("submission_history")
+}
