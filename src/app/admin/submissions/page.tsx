@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import { Eye, FileSpreadsheet, Loader2, Search } from "lucide-react";
+import { Download, Eye, FileSpreadsheet, Loader2, Search } from "lucide-react";
 import { AdminShell } from "@/components/AdminShell";
 import { StatusBadge } from "@/components/StatusBadge";
 
@@ -16,9 +16,9 @@ interface SubmissionRow {
   contact_person: string;
   mobile_number: string;
   status: string;
-  submitted_at: string | null;
-  updated_at: string;
-  _count: { files: number; sections: number };
+  bytes: number;
+  secure_url: string;
+  submitted_at: string;
 }
 
 export default function AdminSubmissionsPage() {
@@ -75,8 +75,8 @@ export default function AdminSubmissionsPage() {
 
   return (
     <AdminShell
-      title="All Submissions"
-      subtitle={`${total} matching Gram Panchayat record(s)`}
+      title="Submitted PDFs"
+      subtitle={`${total} Gram Panchayat PDF document(s) stored in Cloudinary`}
       actions={
         <a
           href={exportUrl}
@@ -87,7 +87,6 @@ export default function AdminSubmissionsPage() {
         </a>
       }
     >
-      {/* Filters */}
       <div className="mb-5 grid gap-3 rounded-2xl border border-emerald-200 bg-white p-4 sm:grid-cols-2 lg:grid-cols-4">
         <div className="relative">
           <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
@@ -150,11 +149,9 @@ export default function AdminSubmissionsPage() {
           <option value="APPROVED">Approved</option>
           <option value="CORRECTION_REQUESTED">Correction Requested</option>
           <option value="REJECTED">Rejected</option>
-          <option value="DRAFT">Draft</option>
         </select>
       </div>
 
-      {/* Table */}
       <div className="overflow-hidden rounded-2xl border border-emerald-200 bg-white shadow-xs">
         <div className="overflow-x-auto">
           <table className="w-full text-left text-sm">
@@ -164,23 +161,22 @@ export default function AdminSubmissionsPage() {
                 <th className="px-4 py-3">Gram Panchayat / Village</th>
                 <th className="px-4 py-3">District / Taluka</th>
                 <th className="px-4 py-3">Official Contact</th>
-                <th className="px-4 py-3">Sections</th>
-                <th className="px-4 py-3">Files</th>
+                <th className="px-4 py-3">PDF Size</th>
                 <th className="px-4 py-3">Status</th>
-                <th className="px-4 py-3 text-right">Details</th>
+                <th className="px-4 py-3 text-right">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
               {loading ? (
                 <tr>
-                  <td colSpan={8} className="px-4 py-14 text-center text-emerald-700">
+                  <td colSpan={7} className="px-4 py-14 text-center text-emerald-700">
                     <Loader2 className="mx-auto h-6 w-6 animate-spin" />
                   </td>
                 </tr>
               ) : submissions.length === 0 ? (
                 <tr>
-                  <td colSpan={8} className="px-4 py-14 text-center text-slate-500">
-                    No submissions match your filters.
+                  <td colSpan={7} className="px-4 py-14 text-center text-slate-500">
+                    No submitted PDFs match your filters.
                   </td>
                 </tr>
               ) : (
@@ -201,20 +197,30 @@ export default function AdminSubmissionsPage() {
                       <p className="text-slate-500">{row.mobile_number}</p>
                     </td>
                     <td className="px-4 py-3 text-xs text-slate-700">
-                      {row._count.sections} / 16
+                      {Math.max(1, Math.round(row.bytes / 1024))} KB
                     </td>
-                    <td className="px-4 py-3 text-xs text-slate-700">{row._count.files}</td>
                     <td className="px-4 py-3">
                       <StatusBadge status={row.status} />
                     </td>
                     <td className="px-4 py-3 text-right">
-                      <Link
-                        href={`/admin/submissions/${row.id}`}
-                        className="inline-flex items-center gap-1 rounded-lg border border-emerald-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-emerald-800 hover:bg-emerald-50"
-                      >
-                        <Eye className="h-3.5 w-3.5" />
-                        Open
-                      </Link>
+                      <div className="inline-flex items-center gap-1.5">
+                        <a
+                          href={row.secure_url}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                        >
+                          <Download className="h-3.5 w-3.5" />
+                          PDF
+                        </a>
+                        <Link
+                          href={`/admin/submissions/${row.id}`}
+                          className="inline-flex items-center gap-1 rounded-lg border border-emerald-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-emerald-800 hover:bg-emerald-50"
+                        >
+                          <Eye className="h-3.5 w-3.5" />
+                          Open
+                        </Link>
+                      </div>
                     </td>
                   </tr>
                 ))
@@ -223,7 +229,6 @@ export default function AdminSubmissionsPage() {
           </table>
         </div>
 
-        {/* Pagination */}
         <div className="flex items-center justify-between border-t border-slate-100 px-4 py-3 text-xs text-slate-600">
           <span>
             Page {page} of {totalPages}

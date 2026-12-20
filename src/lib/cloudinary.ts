@@ -4,6 +4,7 @@ import { v2 as cloudinary } from "cloudinary";
 export const ALLOWED_UPLOAD_FORMATS = ["jpg", "jpeg", "png", "webp", "pdf"] as const;
 export const MAX_IMAGE_SIZE_BYTES = 5 * 1024 * 1024; // 5 MB
 export const MAX_PDF_SIZE_BYTES = 10 * 1024 * 1024; // 10 MB
+export const MAX_COMPILED_PDF_BYTES = 25 * 1024 * 1024; // 25 MB
 
 const SECTION_TO_FOLDER: Record<string, string> = {
   basic_info: "village-profile",
@@ -24,13 +25,34 @@ const SECTION_TO_FOLDER: Record<string, string> = {
   declaration_documents: "documents",
 };
 
-const PRIVATE_SECTION_KEYS = new Set([
-  "declaration_documents",
-  "citizen_services",
-  "contacts_helplines",
-]);
+export interface CloudinarySubmissionItem {
+  id: string;
+  public_id: string;
+  secure_url: string;
+  bytes: number;
+  created_at: string;
+  submission_number: string;
+  gram_panchayat_name: string;
+  village_name: string;
+  district: string;
+  taluka: string;
+  contact_person: string;
+  mobile_number: string;
+  email: string;
+  status: string;
+  remarks: string;
+  submitted_at: string;
+}
 
-function ensureCloudinaryConfigured() {
+export function isCloudinaryConfigured(): boolean {
+  return Boolean(
+    process.env.CLOUDINARY_CLOUD_NAME &&
+      process.env.CLOUDINARY_API_KEY &&
+      process.env.CLOUDINARY_API_SECRET
+  );
+}
+
+export function ensureCloudinaryConfigured() {
   const cloudName = process.env.CLOUDINARY_CLOUD_NAME;
   const apiKey = process.env.CLOUDINARY_API_KEY;
   const apiSecret = process.env.CLOUDINARY_API_SECRET;
@@ -63,22 +85,33 @@ export function slugifyPart(input: string, fallback = "item"): string {
   return ascii || fallback;
 }
 
-export function getCloudinaryFolder(submissionNumber: string, sectionKey: string): string {
+export function getSubmissionBaseFolder(submissionNumber: string): string {
   const root = process.env.CLOUDINARY_ROOT_FOLDER || "gram-panchayat-portal";
-  const subFolder = SECTION_TO_FOLDER[sectionKey] || "documents";
-  return `${root}/submissions/${slugifyPart(submissionNumber, "submission")}/${subFolder}`;
+  return `${root}/submissions/${slugifyPart(submissionNumber, "submission")}`;
 }
 
-export function isSensitiveField(sectionKey: string, fieldKey: string): boolean {
-  if (PRIVATE_SECTION_KEYS.has(sectionKey)) return true;
-  const lower = fieldKey.toLowerCase();
-  return lower.includes("certificate") || lower.includes("resolution") || lower.includes("declaration") || lower.includes("document");
+export function getCloudinaryFolder(submissionNumber: string, sectionKey: string): string {
+  const base = getSubmissionBaseFolder(submissionNumber);
+  const subFolder = SECTION_TO_FOLDER[sectionKey] || "documents";
+  return `${base}/${subFolder}`;
+}
+
+function encodeContextValue(val: string): string {
+  return val.replace(/\\/g, "\\\\").replace(/=/g, "\\=").replace(/\|/g, "\\|").slice(0, 300);
+}
+
+function formatCloudinaryContext(entries: Record<string, string>): string {
+  return Object.entries(entries)
+    .filter(([, v]) => v !== undefined && v !== null)
+    .map(([k, v]) => `${k}=${encodeContextValue(String(v))}`)
+    .join("|");
 }
 
 export function validateUploadMetadata(params: {
   filename: string;
   mimeType: string;
   fileSize: number;
+  isFinalPdf?: boolean;
 }) {
   const ext = params.filename.split(".").pop()?.toLowerCase() || "";
   const isAllowedExt = (ALLOWED_UPLOAD_FORMATS as readonly string[]).includes(ext);
@@ -101,12 +134,17 @@ export function validateUploadMetadata(params: {
     };
   }
 
-  const maxBytes = isPdf ? MAX_PDF_SIZE_BYTES : MAX_IMAGE_SIZE_BYTES;
+  const maxBytes = params.isFinalPdf
+    ? MAX_COMPILED_PDF_BYTES
+    : isPdf
+    ? MAX_PDF_SIZE_BYTES
+    : MAX_IMAGE_SIZE_BYTES;
+
   if (!Number.isFinite(params.fileSize) || params.fileSize <= 0 || params.fileSize > maxBytes) {
     return {
       valid: false,
       error: isPdf
-        ? "PDF file size must be between 1 byte and 10 MB."
+        ? `PDF file size must be between 1 byte and ${Math.round(maxBytes / (1024 * 1024))} MB.`
         : "Image file size must be between 1 byte and 5 MB.",
     };
   }
@@ -125,23 +163,65 @@ export function generateSignedUploadParams(input: {
   sectionKey: string;
   fieldKey: string;
   isPdf: boolean;
+  isFinalPdf?: boolean;
+  metadata?: Record<string, string>;
 }) {
   const { cloudName, apiKey, apiSecret } = ensureCloudinaryConfigured();
-  const folder = getCloudinaryFolder(input.submissionNumber, input.sectionKey);
   const villageSlug = slugifyPart(input.villageName, "village");
+  const subSlug = slugifyPart(input.submissionNumber, "submission");
+  const timestamp = Math.floor(Date.now() / 1000);
+
+  if (input.isFinalPdf) {
+    const folder = getSubmissionBaseFolder(input.submissionNumber);
+    const publicId = `${villageSlug}-gram-panchayat-form-${subSlug}.pdf`;
+    const tags = `gp-form-pdf,${subSlug}`;
+    const context = formatCloudinaryContext({
+      submission_number: input.submissionNumber,
+      village_name: input.villageName,
+      status: "PENDING",
+      submitted_at: new Date().toISOString(),
+      ...(input.metadata || {}),
+    });
+
+    const paramsToSign: Record<string, string | number> = {
+      context,
+      folder,
+      public_id: publicId,
+      tags,
+      timestamp,
+      type: "upload",
+    };
+
+    const signature = cloudinary.utils.api_sign_request(paramsToSign, apiSecret);
+
+    return {
+      cloudName,
+      apiKey,
+      timestamp,
+      signature,
+      folder,
+      publicId,
+      tags,
+      context,
+      resourceType: "raw" as const,
+      uploadType: "upload" as const,
+    };
+  }
+
+  const folder = getCloudinaryFolder(input.submissionNumber, input.sectionKey);
   const descriptorSlug = slugifyPart(input.fieldKey, "asset");
   const uniqueSuffix = crypto.randomBytes(4).toString("hex");
-  const publicId = `${villageSlug}-${descriptorSlug}-${uniqueSuffix}`;
-  const timestamp = Math.floor(Date.now() / 1000);
-  const accessMode = isSensitiveField(input.sectionKey, input.fieldKey)
-    ? "authenticated"
-    : "public";
+  const publicId = input.isPdf
+    ? `${villageSlug}-${descriptorSlug}-${uniqueSuffix}.pdf`
+    : `${villageSlug}-${descriptorSlug}-${uniqueSuffix}`;
+  const tags = `gp-attachment,${subSlug}`;
 
   const paramsToSign: Record<string, string | number> = {
     folder,
     public_id: publicId,
+    tags,
     timestamp,
-    type: accessMode === "authenticated" ? "authenticated" : "upload",
+    type: "upload",
   };
 
   if (!input.isPdf) {
@@ -157,49 +237,22 @@ export function generateSignedUploadParams(input: {
     signature,
     folder,
     publicId,
+    tags,
     resourceType: input.isPdf ? ("raw" as const) : ("image" as const),
-    uploadType: accessMode === "authenticated" ? ("authenticated" as const) : ("upload" as const),
-    accessMode,
+    uploadType: "upload" as const,
     allowedFormats: input.isPdf ? undefined : "jpg,jpeg,png,webp",
-  };
-}
-
-export async function verifyCloudinaryAsset(params: {
-  publicId: string;
-  resourceType: "image" | "raw";
-  uploadType: "upload" | "authenticated";
-  expectedFolderPrefix: string;
-}) {
-  ensureCloudinaryConfigured();
-
-  if (!params.publicId.startsWith(params.expectedFolderPrefix)) {
-    throw new Error("Asset public_id does not belong to this submission folder.");
-  }
-
-  const resource = await cloudinary.api.resource(params.publicId, {
-    resource_type: params.resourceType,
-    type: params.uploadType,
-  });
-
-  return {
-    publicId: resource.public_id as string,
-    secureUrl: resource.secure_url as string,
-    resourceType: (resource.resource_type as string) || params.resourceType,
-    format: ((resource.format as string) || (params.resourceType === "raw" ? "pdf" : "jpg")).toLowerCase(),
-    bytes: Number(resource.bytes) || 0,
   };
 }
 
 export async function deleteCloudinaryAsset(params: {
   publicId: string;
   resourceType: string;
-  accessMode: string;
 }) {
   try {
     ensureCloudinaryConfigured();
     await cloudinary.uploader.destroy(params.publicId, {
       resource_type: params.resourceType === "raw" ? "raw" : "image",
-      type: params.accessMode === "authenticated" ? "authenticated" : "upload",
+      type: "upload",
       invalidate: true,
     });
   } catch (error) {
@@ -207,26 +260,138 @@ export async function deleteCloudinaryAsset(params: {
   }
 }
 
-export function getAuthorizedAssetUrl(params: {
-  publicId: string;
-  secureUrl: string;
-  resourceType: string;
-  accessMode: string;
-  downloadFilename?: string;
-}): string {
+function mapResourceToSubmission(res: {
+  public_id: string;
+  secure_url: string;
+  bytes: number;
+  created_at: string;
+  context?: { custom?: Record<string, string> };
+}): CloudinarySubmissionItem {
+  const ctx = res.context?.custom || {};
+  const fallbackId = res.public_id.split("/").slice(-2, -1)[0]?.toUpperCase() || res.public_id;
+  return {
+    id: Buffer.from(res.public_id).toString("base64url"),
+    public_id: res.public_id,
+    secure_url: res.secure_url,
+    bytes: Number(res.bytes) || 0,
+    created_at: res.created_at,
+    submission_number: ctx.submission_number || fallbackId,
+    gram_panchayat_name: ctx.gram_panchayat_name || "Gram Panchayat",
+    village_name: ctx.village_name || "Village",
+    district: ctx.district || "-",
+    taluka: ctx.taluka || "-",
+    contact_person: ctx.contact_person || "-",
+    mobile_number: ctx.mobile_number || "-",
+    email: ctx.email || "",
+    status: ctx.status || "PENDING",
+    remarks: ctx.remarks || "",
+    submitted_at: ctx.submitted_at || res.created_at,
+  };
+}
+
+export async function listSubmittedFormPdfs(): Promise<CloudinarySubmissionItem[]> {
   ensureCloudinaryConfigured();
-  const isAuth = params.accessMode === "authenticated";
-  const rType = params.resourceType === "raw" ? "raw" : "image";
+  const result = await cloudinary.api.resources_by_tag("gp-form-pdf", {
+    resource_type: "raw",
+    context: true,
+    max_results: 200,
+    direction: "desc",
+  });
 
-  if (!isAuth && !params.downloadFilename) {
-    return params.secureUrl;
-  }
+  const resources = (result.resources || []) as Array<{
+    public_id: string;
+    secure_url: string;
+    bytes: number;
+    created_at: string;
+    context?: { custom?: Record<string, string> };
+  }>;
 
-  return cloudinary.url(params.publicId, {
-    resource_type: rType,
-    type: isAuth ? "authenticated" : "upload",
-    sign_url: true,
-    secure: true,
-    flags: params.downloadFilename ? `attachment:${slugifyPart(params.downloadFilename, "file")}` : undefined,
+  return resources
+    .map(mapResourceToSubmission)
+    .sort((a, b) => new Date(b.submitted_at).getTime() - new Date(a.submitted_at).getTime());
+}
+
+export async function getSubmissionByEncodedId(encodedId: string) {
+  ensureCloudinaryConfigured();
+  const publicId = Buffer.from(encodedId, "base64url").toString("utf8");
+  const resource = await cloudinary.api.resource(publicId, {
+    resource_type: "raw",
+    type: "upload",
+    context: true,
+  });
+
+  const submission = mapResourceToSubmission(resource);
+  const folderPrefix = `${getSubmissionBaseFolder(submission.submission_number)}/`;
+
+  const [imagesRes, rawRes] = await Promise.all([
+    cloudinary.api.resources({
+      type: "upload",
+      resource_type: "image",
+      prefix: folderPrefix,
+      max_results: 100,
+    }),
+    cloudinary.api.resources({
+      type: "upload",
+      resource_type: "raw",
+      prefix: folderPrefix,
+      max_results: 100,
+    }),
+  ]);
+
+  const attachments = [
+    ...((imagesRes.resources || []) as Array<Record<string, unknown>>),
+    ...((rawRes.resources || []) as Array<Record<string, unknown>>),
+  ]
+    .filter((r) => r.public_id !== publicId)
+    .map((r) => ({
+      public_id: String(r.public_id),
+      secure_url: String(r.secure_url),
+      resource_type: String(r.resource_type || "image"),
+      format: String(r.format || (r.resource_type === "raw" ? "pdf" : "jpg")),
+      bytes: Number(r.bytes) || 0,
+      created_at: String(r.created_at || ""),
+    }));
+
+  return { submission, attachments };
+}
+
+export async function updateSubmissionPdfStatus(
+  encodedId: string,
+  status: string,
+  remarks: string
+) {
+  ensureCloudinaryConfigured();
+  const publicId = Buffer.from(encodedId, "base64url").toString("utf8");
+  const existing = await cloudinary.api.resource(publicId, {
+    resource_type: "raw",
+    type: "upload",
+    context: true,
+  });
+
+  const currentCtx = (existing.context?.custom || {}) as Record<string, string>;
+  const updatedCtx = formatCloudinaryContext({
+    ...currentCtx,
+    status,
+    remarks,
+  });
+
+  const updated = await cloudinary.uploader.explicit(publicId, {
+    type: "upload",
+    resource_type: "raw",
+    context: updatedCtx,
+  });
+
+  return mapResourceToSubmission({
+    public_id: updated.public_id,
+    secure_url: updated.secure_url,
+    bytes: updated.bytes,
+    created_at: updated.created_at,
+    context: {
+      custom: {
+        ...currentCtx,
+        status,
+        remarks,
+      },
+    },
   });
 }

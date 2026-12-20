@@ -7,19 +7,20 @@ import { UI_TEXT, t } from "@/lib/i18n";
 
 export interface UploadedFileItem {
   id: string;
+  public_id: string;
+  secure_url: string;
   section_name: string;
   field_key: string;
   original_filename: string;
   format: string;
   file_size: number;
   resource_type: string;
-  access_mode: string;
   previewUrl: string;
 }
 
 interface FileUploaderProps {
-  submissionNumber: string | null;
-  resumeCode: string | null;
+  submissionNumber: string;
+  villageName: string;
   sectionKey: string;
   fieldKey: string;
   accept?: "image" | "pdf" | "both";
@@ -32,22 +33,18 @@ interface FileUploaderProps {
   onFileRemoved: (fileId: string) => void;
 }
 
-async function computeSha256(file: File): Promise<string | undefined> {
-  try {
-    if (typeof window === "undefined" || !window.crypto?.subtle) return undefined;
-    const buffer = await file.arrayBuffer();
-    const hashBuffer = await window.crypto.subtle.digest("SHA-256", buffer);
-    return Array.from(new Uint8Array(hashBuffer))
-      .map((b) => b.toString(16).padStart(2, "0"))
-      .join("");
-  } catch {
-    return undefined;
-  }
+function toBase64Url(str: string): string {
+  const bytes = new TextEncoder().encode(str);
+  let bin = "";
+  bytes.forEach((b) => {
+    bin += String.fromCharCode(b);
+  });
+  return btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 }
 
 export function FileUploader({
   submissionNumber,
-  resumeCode,
+  villageName,
   sectionKey,
   fieldKey,
   accept = "both",
@@ -74,15 +71,6 @@ export function FileUploader({
     const selected = Array.from(e.target.files || []);
     e.target.value = "";
     if (selected.length === 0) return;
-
-    if (!submissionNumber || !resumeCode) {
-      setError(
-        lang === "mr"
-          ? "फाईल अपलोड करण्यासाठी कृपया प्रथम विभाग १ मधील प्राथमिक माहिती जतन करा."
-          : "Please save Section 1 basic details first to initialize your Submission ID before uploading files."
-      );
-      return;
-    }
 
     if (multiple && files.length + selected.length > maxFiles) {
       setError(
@@ -114,21 +102,17 @@ export function FileUploader({
           );
         }
 
-        const fileHash = await computeSha256(file);
-
-        // 1. Request secure Cloudinary signature from backend
         const signRes = await fetch("/api/uploads/sign", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             submissionNumber,
-            resumeCode,
+            villageName: villageName || "village",
             sectionKey,
             fieldKey,
             filename: file.name,
             mimeType: file.type,
             fileSize: file.size,
-            fileHash,
           }),
         });
         const signJson = await signRes.json();
@@ -136,14 +120,8 @@ export function FileUploader({
           throw new Error(signJson.error || "Could not authorize upload.");
         }
 
-        if (signJson.duplicate && signJson.file) {
-          onFileAdded(signJson.file, !multiple);
-          continue;
-        }
-
         const params = signJson.uploadParams;
 
-        // 2. Upload directly to Cloudinary using backend signature
         const formData = new FormData();
         formData.append("file", file);
         formData.append("api_key", params.apiKey);
@@ -151,6 +129,7 @@ export function FileUploader({
         formData.append("signature", params.signature);
         formData.append("folder", params.folder);
         formData.append("public_id", params.publicId);
+        formData.append("tags", params.tags);
         formData.append("type", params.uploadType);
         if (params.allowedFormats) {
           formData.append("allowed_formats", params.allowedFormats);
@@ -165,28 +144,22 @@ export function FileUploader({
           throw new Error(cloudJson.error?.message || "Cloudinary upload failed.");
         }
 
-        // 3. Verify & record asset metadata in PostgreSQL
-        const completeRes = await fetch("/api/uploads/complete", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            submissionNumber,
-            resumeCode,
-            sectionKey,
-            fieldKey,
-            originalFilename: file.name,
-            publicId: cloudJson.public_id,
-            resourceType: params.resourceType,
-            uploadType: params.uploadType,
-            fileHash,
-          }),
-        });
-        const completeJson = await completeRes.json();
-        if (!completeRes.ok) {
-          throw new Error(completeJson.error || "Failed to save file metadata.");
-        }
-
-        onFileAdded(completeJson.file, !multiple);
+        const encodedId = toBase64Url(cloudJson.public_id);
+        onFileAdded(
+          {
+            id: encodedId,
+            public_id: cloudJson.public_id,
+            secure_url: cloudJson.secure_url,
+            section_name: sectionKey,
+            field_key: fieldKey,
+            original_filename: file.name,
+            format: (cloudJson.format || ext || "jpg").toLowerCase(),
+            file_size: Number(cloudJson.bytes) || file.size,
+            resource_type: params.resourceType,
+            previewUrl: cloudJson.secure_url,
+          },
+          !multiple
+        );
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Upload failed.");
@@ -195,22 +168,21 @@ export function FileUploader({
     }
   }
 
-  async function handleDelete(fileId: string) {
-    if (!submissionNumber || !resumeCode) return;
-    setDeletingId(fileId);
+  async function handleDelete(file: UploadedFileItem) {
+    setDeletingId(file.id);
     setError(null);
     try {
       const res = await fetch(
-        `/api/uploads/${fileId}?submission=${encodeURIComponent(
-          submissionNumber
-        )}&token=${encodeURIComponent(resumeCode)}`,
+        `/api/uploads/${encodeURIComponent(file.id)}?resourceType=${encodeURIComponent(
+          file.resource_type
+        )}`,
         { method: "DELETE" }
       );
       const json = await res.json();
       if (!res.ok) {
         throw new Error(json.error || "Failed to delete file.");
       }
-      onFileRemoved(fileId);
+      onFileRemoved(file.id);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Delete failed.");
     } finally {
@@ -223,7 +195,7 @@ export function FileUploader({
       <div className="flex flex-wrap items-center gap-3">
         <label
           className={`inline-flex items-center gap-2 rounded-lg border px-3.5 py-2 text-sm font-medium transition ${
-            disabled || uploading || !submissionNumber
+            disabled || uploading
               ? "cursor-not-allowed border-slate-200 bg-slate-100 text-slate-400"
               : "cursor-pointer border-emerald-300 bg-emerald-50 text-emerald-800 hover:bg-emerald-100"
           }`}
@@ -239,20 +211,12 @@ export function FileUploader({
             className="hidden"
             accept={acceptAttr}
             multiple={multiple}
-            disabled={disabled || uploading || !submissionNumber}
+            disabled={disabled || uploading}
             onChange={handleSelectFiles}
           />
         </label>
         <span className="text-xs text-slate-500">{t(UI_TEXT.uploadHintImagePdf, lang)}</span>
       </div>
-
-      {!submissionNumber && (
-        <p className="text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded-md px-2.5 py-1.5">
-          {lang === "mr"
-            ? "सूचना: फाईल अपलोड सुरू करण्यासाठी प्रथम विभागातील प्राथमिक तपशील भरा आणि 'माहिती जतन करा' दाबा."
-            : "Tip: Save Section 1 basic information first to generate your Submission ID and unlock uploads."}
-        </p>
-      )}
 
       {error && (
         <p className="text-xs text-rose-700 bg-rose-50 border border-rose-200 rounded-md px-2.5 py-1.5">
@@ -300,7 +264,7 @@ export function FileUploader({
                     <button
                       type="button"
                       disabled={deletingId === file.id}
-                      onClick={() => handleDelete(file.id)}
+                      onClick={() => handleDelete(file)}
                       className="rounded-md p-1.5 text-rose-600 hover:bg-rose-50 disabled:opacity-50"
                       title="Delete"
                     >

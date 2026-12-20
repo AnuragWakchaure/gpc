@@ -2,14 +2,12 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { usePathname, useRouter } from "next/navigation";
+import { usePathname } from "next/navigation";
 import {
   ExternalLink,
-  FileStack,
   FolderKanban,
   Landmark,
   LayoutDashboard,
-  LogOut,
   Menu,
   Settings,
   X,
@@ -17,8 +15,7 @@ import {
 
 const NAV_ITEMS = [
   { href: "/admin", label: "Dashboard Overview", icon: LayoutDashboard },
-  { href: "/admin/submissions", label: "All Submissions", icon: FolderKanban },
-  { href: "/admin/documents", label: "Uploaded Documents", icon: FileStack },
+  { href: "/admin/submissions", label: "Submitted PDFs", icon: FolderKanban },
   { href: "/admin/settings", label: "Settings", icon: Settings },
 ];
 
@@ -34,14 +31,7 @@ export function AdminShell({
   children: React.ReactNode;
 }) {
   const pathname = usePathname();
-  const router = useRouter();
   const [mobileOpen, setMobileOpen] = useState(false);
-
-  async function handleLogout() {
-    await fetch("/api/admin/auth/logout", { method: "POST" });
-    router.push("/admin/login");
-    router.refresh();
-  }
 
   const sidebarContent = (
     <div className="flex h-full flex-col justify-between bg-white border-r border-emerald-200 p-4">
@@ -52,7 +42,7 @@ export function AdminShell({
           </div>
           <div>
             <p className="text-sm font-bold text-emerald-950">GP Admin Portal</p>
-            <p className="text-[11px] text-slate-500">Information Collection</p>
+            <p className="text-[11px] text-slate-500">Cloudinary PDF Archive</p>
           </div>
         </div>
 
@@ -86,37 +76,23 @@ export function AdminShell({
       <div className="space-y-2 border-t border-slate-100 pt-4">
         <Link
           href="/"
-          target="_blank"
           className="flex items-center justify-between rounded-xl border border-emerald-200 bg-emerald-50/70 px-3 py-2 text-xs font-semibold text-emerald-900 hover:bg-emerald-100"
         >
-          <span>Public Form Link</span>
+          <span>Open Public Form</span>
           <ExternalLink className="h-3.5 w-3.5" />
         </Link>
-        <button
-          type="button"
-          onClick={handleLogout}
-          className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-sm font-medium text-rose-700 hover:bg-rose-50"
-        >
-          <LogOut className="h-4 w-4" />
-          Sign Out
-        </button>
       </div>
     </div>
   );
 
   return (
     <div className="min-h-screen bg-[#f5faf6] text-slate-900 lg:flex">
-      {/* Desktop Sidebar */}
       <aside className="hidden lg:block lg:w-64 lg:shrink-0">{sidebarContent}</aside>
 
-      {/* Mobile Header + Drawer */}
       {mobileOpen && (
         <div className="fixed inset-0 z-50 flex lg:hidden">
           <div className="w-64">{sidebarContent}</div>
-          <div
-            className="flex-1 bg-black/40"
-            onClick={() => setMobileOpen(false)}
-          />
+          <div className="flex-1 bg-black/40" onClick={() => setMobileOpen(false)} />
         </div>
       )}
 

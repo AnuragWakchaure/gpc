@@ -1,166 +1,111 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import {
   AlertCircle,
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
-  Copy,
+  Download,
+  ExternalLink,
   FileCheck2,
-  FolderOpen,
   Globe,
   Landmark,
   Loader2,
   Plus,
   Printer,
-  RefreshCw,
+  RotateCcw,
   Save,
   Send,
-  ShieldCheck,
   Trash2,
 } from "lucide-react";
 import { FORM_SECTIONS, type FormFieldDef, type FormSectionDef } from "@/lib/sections";
 import { UI_TEXT, t, type Language } from "@/lib/i18n";
+import { generateSubmissionPdf } from "@/lib/pdfGenerator";
 import { FileUploader, type UploadedFileItem } from "./FileUploader";
-import { StatusBadge } from "./StatusBadge";
 
 type SectionValuesMap = Record<string, Record<string, unknown>>;
 
-interface CaptchaState {
-  token: string;
-  question: string;
-  svg: string;
-  turnstileSiteKey: string | null;
+const LOCAL_DRAFT_KEY = "gp_portal_form_draft_v2";
+
+function makeSubmissionNumber(): string {
+  const year = new Date().getFullYear();
+  const rand = Math.floor(100000 + Math.random() * 900000);
+  const chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+  let suffix = "";
+  for (let i = 0; i < 4; i++) {
+    suffix += chars[Math.floor(Math.random() * chars.length)];
+  }
+  return `GP-${year}-${rand}-${suffix}`;
 }
 
-const LOCAL_STORAGE_KEY = "gp_portal_active_draft_v1";
-
-export function PublicPortal({
-  initialSubmission,
-  initialToken,
-}: {
-  initialSubmission?: string;
-  initialToken?: string;
-}) {
+export function PublicPortal() {
   const [lang, setLang] = useState<Language>("en");
   const [currentStep, setCurrentStep] = useState<number>(1);
+  const [submissionNumber, setSubmissionNumber] = useState<string>("");
   const [sectionValues, setSectionValues] = useState<SectionValuesMap>({});
   const [uploadedFiles, setUploadedFiles] = useState<UploadedFileItem[]>([]);
-
-  const [submissionNumber, setSubmissionNumber] = useState<string | null>(null);
-  const [resumeCode, setResumeCode] = useState<string | null>(null);
-  const [submissionStatus, setSubmissionStatus] = useState<string>("DRAFT");
-  const [correctionRemarks, setCorrectionRemarks] = useState<string | null>(null);
-  const [submittedAt, setSubmittedAt] = useState<string | null>(null);
-
-  // Resume modal/panel state
-  const [showResumePanel, setShowResumePanel] = useState(false);
-  const [resumeInputId, setResumeInputId] = useState(initialSubmission || "");
-  const [resumeInputCode, setResumeInputCode] = useState(initialToken || "");
-  const [resuming, setResuming] = useState(false);
-
-  // Security CAPTCHA + honeypot
-  const [captcha, setCaptcha] = useState<CaptchaState | null>(null);
-  const [captchaAnswer, setCaptchaAnswer] = useState("");
   const [honeypot, setHoneypot] = useState("");
 
-  // UI feedback
-  const [saving, setSaving] = useState(false);
+  const [savingDraft, setSavingDraft] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const [submitStatusText, setSubmitStatusText] = useState("");
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
-  const [copiedRef, setCopiedRef] = useState(false);
-  const [confirmedFinal, setConfirmedFinal] = useState(false);
+
+  const [submittedPdfUrl, setSubmittedPdfUrl] = useState<string | null>(null);
+  const [submittedPdfName, setSubmittedPdfName] = useState<string>("submission.pdf");
+  const [submittedPages, setSubmittedPages] = useState<number>(1);
+  const [submittedAt, setSubmittedAt] = useState<string | null>(null);
 
   const currentSection: FormSectionDef = FORM_SECTIONS[currentStep - 1];
 
-  const isLocked =
-    submissionNumber !== null &&
-    submissionStatus !== "DRAFT" &&
-    submissionStatus !== "CORRECTION_REQUESTED";
-
-  const fetchCaptcha = useCallback(async () => {
-    try {
-      const res = await fetch("/api/captcha", { cache: "no-store" });
-      if (res.ok) {
-        const data = await res.json();
-        setCaptcha(data);
-        setCaptchaAnswer("");
-      }
-    } catch {
-      // Ignore transient fetch errors
-    }
-  }, []);
-
-  const performResume = useCallback(async (subNum: string, code: string) => {
-    setResuming(true);
-    setErrorMessage(null);
-    try {
-      const res = await fetch("/api/public/submissions/resume", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ submissionNumber: subNum, resumeCode: code }),
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        throw new Error(data.error || "Unable to resume submission.");
-      }
-
-      const loadedMap: SectionValuesMap = {};
-      for (const sec of data.sections || []) {
-        loadedMap[sec.section_name] = sec.section_data || {};
-      }
-      setSectionValues(loadedMap);
-      setUploadedFiles(data.files || []);
-      setSubmissionNumber(data.submissionNumber);
-      setResumeCode(code.trim().toUpperCase());
-      setSubmissionStatus(data.status);
-      setCorrectionRemarks(data.correctionRemarks || null);
-      setSubmittedAt(data.submittedAt || null);
-      setShowResumePanel(false);
-      setConfirmedFinal(data.status === "PENDING" && Boolean(data.submittedAt));
-
-      localStorage.setItem(
-        LOCAL_STORAGE_KEY,
-        JSON.stringify({
-          submissionNumber: data.submissionNumber,
-          resumeCode: code.trim().toUpperCase(),
-        })
-      );
-
-      setToastMessage(
-        lang === "mr"
-          ? `अर्ज ${data.submissionNumber} यशस्वीरित्या लोड झाला.`
-          : `Loaded submission ${data.submissionNumber}.`
-      );
-    } catch (err) {
-      setErrorMessage(err instanceof Error ? err.message : "Unable to resume.");
-    } finally {
-      setResuming(false);
-    }
-  }, [lang]);
-
+  // Restore local draft on mount or initialize a new Submission ID
   useEffect(() => {
-    fetchCaptcha();
-    if (initialSubmission && initialToken) {
-      performResume(initialSubmission, initialToken);
-      return;
-    }
     try {
-      const saved = localStorage.getItem(LOCAL_STORAGE_KEY);
-      if (saved) {
-        const parsed = JSON.parse(saved) as { submissionNumber?: string; resumeCode?: string };
-        if (parsed.submissionNumber && parsed.resumeCode) {
-          setResumeInputId(parsed.submissionNumber);
-          setResumeInputCode(parsed.resumeCode);
+      const raw = localStorage.getItem(LOCAL_DRAFT_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw) as {
+          submissionNumber?: string;
+          sectionValues?: SectionValuesMap;
+          uploadedFiles?: UploadedFileItem[];
+          currentStep?: number;
+        };
+        if (parsed.submissionNumber) {
+          setSubmissionNumber(parsed.submissionNumber);
+          setSectionValues(parsed.sectionValues || {});
+          setUploadedFiles(parsed.uploadedFiles || []);
+          if (parsed.currentStep && parsed.currentStep >= 1 && parsed.currentStep <= 16) {
+            setCurrentStep(parsed.currentStep);
+          }
+          return;
         }
       }
     } catch {
-      // Ignore storage error
+      // Ignore corrupt local draft
     }
-  }, [fetchCaptcha, initialSubmission, initialToken, performResume]);
+    const freshId = makeSubmissionNumber();
+    setSubmissionNumber(freshId);
+  }, []);
+
+  // Auto-persist progress locally in browser
+  useEffect(() => {
+    if (!submissionNumber || submittedPdfUrl) return;
+    try {
+      localStorage.setItem(
+        LOCAL_DRAFT_KEY,
+        JSON.stringify({
+          submissionNumber,
+          sectionValues,
+          uploadedFiles,
+          currentStep,
+        })
+      );
+    } catch {
+      // Ignore quota errors
+    }
+  }, [submissionNumber, sectionValues, uploadedFiles, currentStep, submittedPdfUrl]);
 
   const completedSectionCount = useMemo(() => {
     let count = 0;
@@ -236,122 +181,64 @@ export function PublicPortal({
     const contact = String(basic.contact_person || "").trim();
     const mobile = String(basic.mobile_number || "").trim();
 
-    if (gpName.length < 2) return lang === "mr" ? "कृपया ग्रामपंचायतीचे नाव भरा." : "Gram Panchayat name is required.";
-    if (village.length < 2) return lang === "mr" ? "कृपया मुख्य गावाचे नाव भरा." : "Main Village name is required.";
-    if (district.length < 2) return lang === "mr" ? "कृपया जिल्हा भरा." : "District is required.";
-    if (taluka.length < 2) return lang === "mr" ? "कृपया तालुका भरा." : "Taluka is required.";
-    if (contact.length < 2) return lang === "mr" ? "कृपया संपर्क व्यक्तीचे नाव भरा." : "Contact person name is required.";
+    if (gpName.length < 2)
+      return lang === "mr"
+        ? "कृपया ग्रामपंचायतीचे नाव भरा."
+        : "Gram Panchayat name is required (Section 1).";
+    if (village.length < 2)
+      return lang === "mr"
+        ? "कृपया मुख्य गावाचे नाव भरा."
+        : "Main Village name is required (Section 1).";
+    if (district.length < 2)
+      return lang === "mr" ? "कृपया जिल्हा भरा." : "District is required (Section 1).";
+    if (taluka.length < 2)
+      return lang === "mr" ? "कृपया तालुका भरा." : "Taluka is required (Section 1).";
+    if (contact.length < 2)
+      return lang === "mr"
+        ? "कृपया संपर्क व्यक्तीचे नाव भरा."
+        : "Contact person name is required (Section 1).";
     if (!/^[6-9]\d{9}$/.test(mobile)) {
       return lang === "mr"
         ? "कृपया वैध १० अंकी मोबाईल क्रमांक भरा."
-        : "Please enter a valid 10-digit Indian mobile number.";
+        : "Please enter a valid 10-digit Indian mobile number (Section 1).";
     }
     return null;
   }
 
-  async function saveCurrentSection(goToStep?: number) {
+  function handleSaveLocalAndNext(goToStep?: number) {
     setErrorMessage(null);
     setToastMessage(null);
 
-    // If submission doesn't exist yet, initialize draft from Section 1
-    if (!submissionNumber || !resumeCode) {
-      const basicErr = validateBasicSection();
-      if (basicErr) {
-        setErrorMessage(basicErr);
-        setCurrentStep(1);
-        return false;
-      }
-
-      if (!captchaAnswer.trim()) {
-        setErrorMessage(
-          lang === "mr"
-            ? "कृपया सुरक्षा पडताळणी (CAPTCHA) उत्तर भरा."
-            : "Please solve the security verification challenge."
-        );
-        return false;
-      }
-
-      setSaving(true);
-      try {
-        const basic = sectionValues.basic_info || {};
-        const res = await fetch("/api/public/submissions", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            gram_panchayat_name: basic.gram_panchayat_name,
-            village_name: basic.village_name,
-            district: basic.district,
-            taluka: basic.taluka,
-            contact_person: basic.contact_person,
-            mobile_number: basic.mobile_number,
-            email: basic.email || "",
-            basic_info: basic,
-            captchaToken: captcha?.token,
-            captchaAnswer,
-            website_hp: honeypot,
-          }),
-        });
-        const data = await res.json();
-        if (!res.ok) {
-          fetchCaptcha();
-          throw new Error(data.error || "Unable to initialize draft.");
-        }
-
-        setSubmissionNumber(data.submissionNumber);
-        setResumeCode(data.resumeCode);
-        setSubmissionStatus(data.status);
-        localStorage.setItem(
-          LOCAL_STORAGE_KEY,
-          JSON.stringify({
-            submissionNumber: data.submissionNumber,
-            resumeCode: data.resumeCode,
-          })
-        );
-        fetchCaptcha();
-        setToastMessage(t(UI_TEXT.savedSuccess, lang));
-        if (goToStep) setCurrentStep(goToStep);
-        return true;
-      } catch (err) {
-        setErrorMessage(err instanceof Error ? err.message : "Failed to save draft.");
-        return false;
-      } finally {
-        setSaving(false);
-      }
-    }
-
-    // Existing submission: validate basic info if currently on step 1
     if (currentSection.key === "basic_info") {
-      const basicErr = validateBasicSection();
-      if (basicErr) {
-        setErrorMessage(basicErr);
-        return false;
+      const err = validateBasicSection();
+      if (err) {
+        setErrorMessage(err);
+        return;
       }
     }
 
-    setSaving(true);
+    setSavingDraft(true);
     try {
-      const res = await fetch(`/api/public/submissions/${encodeURIComponent(submissionNumber)}`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          resumeCode,
-          action: "save_section",
-          sectionKey: currentSection.key,
-          sectionData: sectionValues[currentSection.key] || {},
-        }),
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        throw new Error(data.error || "Failed to save progress.");
+      localStorage.setItem(
+        LOCAL_DRAFT_KEY,
+        JSON.stringify({
+          submissionNumber,
+          sectionValues,
+          uploadedFiles,
+          currentStep: goToStep || currentStep,
+        })
+      );
+      if (goToStep) {
+        setCurrentStep(goToStep);
+      } else {
+        setToastMessage(
+          lang === "mr"
+            ? "माहिती तुमच्या ब्राउझरमध्ये सुरक्षित जतन झाली आहे."
+            : "Progress saved locally in this browser."
+        );
       }
-      setToastMessage(t(UI_TEXT.savedSuccess, lang));
-      if (goToStep) setCurrentStep(goToStep);
-      return true;
-    } catch (err) {
-      setErrorMessage(err instanceof Error ? err.message : "Save failed.");
-      return false;
     } finally {
-      setSaving(false);
+      setSavingDraft(false);
     }
   }
 
@@ -359,12 +246,14 @@ export function PublicPortal({
     setErrorMessage(null);
     setToastMessage(null);
 
-    if (!submissionNumber || !resumeCode) {
-      setErrorMessage(
-        lang === "mr"
-          ? "कृपया प्रथम विभाग १ जतन करा."
-          : "Please complete and save Section 1 before final submission."
-      );
+    if (honeypot.trim().length > 0) {
+      setErrorMessage("Submission rejected.");
+      return;
+    }
+
+    const basicErr = validateBasicSection();
+    if (basicErr) {
+      setErrorMessage(basicErr);
       setCurrentStep(1);
       return;
     }
@@ -394,83 +283,109 @@ export function PublicPortal({
       );
       return;
     }
-    if (!captchaAnswer.trim()) {
-      setErrorMessage(
-        lang === "mr"
-          ? "अंतिम सबमिशनसाठी कृपया सुरक्षा पडताळणी उत्तर भरा."
-          : "Please solve the security verification challenge to submit."
-      );
-      return;
-    }
 
     setSubmitting(true);
     try {
-      const res = await fetch(`/api/public/submissions/${encodeURIComponent(submissionNumber)}`, {
-        method: "PATCH",
+      const basic = sectionValues.basic_info || {};
+      setSubmitStatusText(
+        lang === "mr" ? "संपूर्ण अर्जाची PDF तयार करत आहे..." : "Generating complete A4 PDF document..."
+      );
+
+      const { blob, filename, pageCount } = await generateSubmissionPdf({
+        submissionNumber,
+        sectionValues,
+        uploadedFiles,
+        lang,
+      });
+
+      setSubmitStatusText(
+        lang === "mr" ? "PDF क्लाउडिनरीवर जतन करत आहे..." : "Uploading PDF to Cloudinary..."
+      );
+
+      const signRes = await fetch("/api/uploads/sign", {
+        method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          resumeCode,
-          action: "submit",
-          allSections: sectionValues,
-          captchaToken: captcha?.token,
-          captchaAnswer,
-          website_hp: honeypot,
+          submissionNumber,
+          villageName: String(basic.village_name || "village"),
+          sectionKey: "declaration_documents",
+          fieldKey: "compiled_form_pdf",
+          filename,
+          mimeType: "application/pdf",
+          fileSize: blob.size,
+          isFinalPdf: true,
+          metadata: {
+            gram_panchayat_name: String(basic.gram_panchayat_name || ""),
+            village_name: String(basic.village_name || ""),
+            district: String(basic.district || ""),
+            taluka: String(basic.taluka || ""),
+            contact_person: String(basic.contact_person || ""),
+            mobile_number: String(basic.mobile_number || ""),
+            email: String(basic.email || ""),
+            status: "PENDING",
+          },
         }),
       });
-      const data = await res.json();
-      if (!res.ok) {
-        fetchCaptcha();
-        throw new Error(data.error || "Final submission failed.");
+      const signJson = await signRes.json();
+      if (!signRes.ok) {
+        throw new Error(signJson.error || "Failed to authorize PDF upload.");
       }
 
-      setSubmissionStatus(data.status);
-      setSubmittedAt(data.submittedAt);
-      setCorrectionRemarks(null);
-      setConfirmedFinal(true);
+      const params = signJson.uploadParams;
+      const formData = new FormData();
+      formData.append("file", new File([blob], filename, { type: "application/pdf" }));
+      formData.append("api_key", params.apiKey);
+      formData.append("timestamp", String(params.timestamp));
+      formData.append("signature", params.signature);
+      formData.append("folder", params.folder);
+      formData.append("public_id", params.publicId);
+      formData.append("tags", params.tags);
+      formData.append("context", params.context);
+      formData.append("type", params.uploadType);
+
+      const cloudRes = await fetch(
+        `https://api.cloudinary.com/v1_1/${params.cloudName}/${params.resourceType}/upload`,
+        { method: "POST", body: formData }
+      );
+      const cloudJson = await cloudRes.json();
+      if (!cloudRes.ok || !cloudJson.secure_url) {
+        throw new Error(cloudJson.error?.message || "Failed to save PDF on Cloudinary.");
+      }
+
+      setSubmittedPdfUrl(cloudJson.secure_url);
+      setSubmittedPdfName(filename);
+      setSubmittedPages(pageCount);
+      setSubmittedAt(new Date().toISOString());
+      localStorage.removeItem(LOCAL_DRAFT_KEY);
     } catch (err) {
-      setErrorMessage(err instanceof Error ? err.message : "Submission failed.");
+      setErrorMessage(err instanceof Error ? err.message : "PDF generation or upload failed.");
     } finally {
       setSubmitting(false);
+      setSubmitStatusText("");
     }
   }
 
   function startNewForm() {
-    localStorage.removeItem(LOCAL_STORAGE_KEY);
-    setSubmissionNumber(null);
-    setResumeCode(null);
-    setSubmissionStatus("DRAFT");
-    setCorrectionRemarks(null);
-    setSubmittedAt(null);
+    localStorage.removeItem(LOCAL_DRAFT_KEY);
+    setSubmissionNumber(makeSubmissionNumber());
     setSectionValues({});
     setUploadedFiles([]);
     setCurrentStep(1);
-    setConfirmedFinal(false);
+    setSubmittedPdfUrl(null);
+    setSubmittedAt(null);
     setErrorMessage(null);
     setToastMessage(null);
-    fetchCaptcha();
   }
 
-  function copyReferenceDetails() {
-    if (!submissionNumber || !resumeCode) return;
-    const resumeLink = `${window.location.origin}/?submission=${encodeURIComponent(
-      submissionNumber
-    )}&token=${encodeURIComponent(resumeCode)}`;
-    navigator.clipboard.writeText(
-      `Submission ID: ${submissionNumber}\nResume Code: ${resumeCode}\nResume Link: ${resumeLink}`
-    );
-    setCopiedRef(true);
-    setTimeout(() => setCopiedRef(false), 2500);
-  }
+  const villageName = String(sectionValues.basic_info?.village_name || "village");
 
-  // Confirmation View after successful submission (or when resuming an already-submitted form)
-  if (confirmedFinal || isLocked) {
+  if (submittedPdfUrl) {
     const basic = sectionValues.basic_info || {};
     return (
       <div className="min-h-screen bg-[#f5faf6] text-slate-900">
         <HeaderBar
           lang={lang}
           onToggleLang={() => setLang((l) => (l === "en" ? "mr" : "en"))}
-          onOpenResume={() => setShowResumePanel(true)}
         />
         <main className="mx-auto max-w-3xl px-4 py-10">
           <div className="rounded-2xl border border-emerald-200 bg-white p-6 sm:p-8 shadow-sm">
@@ -482,11 +397,10 @@ export function PublicPortal({
                 {t(UI_TEXT.confirmationHeading, lang)}
               </h2>
               <p className="mt-2 max-w-xl text-sm text-slate-600">
-                {t(UI_TEXT.confirmationSubheading, lang)}
+                {lang === "mr"
+                  ? "तुमचा संपूर्ण १६ विभागांचा अर्ज PDF स्वरूपात तयार होऊन क्लाउडिनरीवर सुरक्षित जतन झाला आहे."
+                  : "Your complete 16-section Gram Panchayat form has been converted into a PDF document and saved on Cloudinary."}
               </p>
-              <div className="mt-4">
-                <StatusBadge status={submissionStatus} lang={lang} />
-              </div>
             </div>
 
             <div className="mt-8 grid gap-4 rounded-xl border border-emerald-200 bg-emerald-50/60 p-5 sm:grid-cols-2">
@@ -494,16 +408,14 @@ export function PublicPortal({
                 <p className="text-xs font-medium uppercase tracking-wide text-emerald-800">
                   {t(UI_TEXT.submissionNumberLabel, lang)}
                 </p>
-                <p className="mt-1 font-mono text-lg font-bold text-emerald-950">
+                <p className="mt-1 font-mono text-base font-bold text-emerald-950">
                   {submissionNumber}
                 </p>
               </div>
               <div>
-                <p className="text-xs font-medium uppercase tracking-wide text-emerald-800">
-                  {t(UI_TEXT.resumeCodeLabel, lang)}
-                </p>
-                <p className="mt-1 font-mono text-lg font-bold text-emerald-950">
-                  {resumeCode}
+                <p className="text-xs text-slate-500">PDF File</p>
+                <p className="mt-1 truncate text-sm font-semibold text-slate-900">
+                  {submittedPdfName} ({submittedPages} pages)
                 </p>
               </div>
               <div>
@@ -525,20 +437,29 @@ export function PublicPortal({
                 </p>
               </div>
               <div>
-                <p className="text-xs text-slate-500">Uploaded Files</p>
+                <p className="text-xs text-slate-500">Attached Media / Docs</p>
                 <p className="text-sm font-medium text-slate-800">{uploadedFiles.length}</p>
               </div>
             </div>
 
             <div className="no-print mt-6 flex flex-wrap items-center justify-center gap-3">
-              <button
-                type="button"
-                onClick={copyReferenceDetails}
-                className="inline-flex items-center gap-2 rounded-lg border border-emerald-300 bg-white px-4 py-2.5 text-sm font-medium text-emerald-800 hover:bg-emerald-50"
+              <a
+                href={submittedPdfUrl}
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex items-center gap-2 rounded-lg bg-emerald-700 px-5 py-2.5 text-sm font-semibold text-white hover:bg-emerald-800"
               >
-                <Copy className="h-4 w-4" />
-                {copiedRef ? "Copied!" : t(UI_TEXT.copyDetails, lang)}
-              </button>
+                <ExternalLink className="h-4 w-4" />
+                {lang === "mr" ? "PDF पहा" : "View Saved PDF"}
+              </a>
+              <a
+                href={submittedPdfUrl}
+                download={submittedPdfName}
+                className="inline-flex items-center gap-2 rounded-lg border border-emerald-300 bg-emerald-50 px-4 py-2.5 text-sm font-semibold text-emerald-900 hover:bg-emerald-100"
+              >
+                <Download className="h-4 w-4" />
+                {lang === "mr" ? "PDF डाउनलोड करा" : "Download PDF"}
+              </a>
               <button
                 type="button"
                 onClick={() => window.print()}
@@ -550,8 +471,9 @@ export function PublicPortal({
               <button
                 type="button"
                 onClick={startNewForm}
-                className="inline-flex items-center gap-2 rounded-lg bg-emerald-700 px-4 py-2.5 text-sm font-medium text-white hover:bg-emerald-800"
+                className="inline-flex items-center gap-2 rounded-lg border border-slate-300 bg-white px-4 py-2.5 text-sm font-medium text-slate-700 hover:bg-slate-50"
               >
+                <RotateCcw className="h-4 w-4" />
                 {t(UI_TEXT.startAnother, lang)}
               </button>
             </div>
@@ -566,7 +488,6 @@ export function PublicPortal({
       <HeaderBar
         lang={lang}
         onToggleLang={() => setLang((l) => (l === "en" ? "mr" : "en"))}
-        onOpenResume={() => setShowResumePanel((v) => !v)}
       />
 
       <main className="mx-auto max-w-7xl px-4 py-6 sm:px-6 lg:px-8">
@@ -574,106 +495,29 @@ export function PublicPortal({
         <div className="mb-6 rounded-2xl border border-emerald-200 bg-white p-5 shadow-xs">
           <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
             <div>
-              <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-3 py-1 text-xs font-semibold text-emerald-800 border border-emerald-200">
-                <ShieldCheck className="h-3.5 w-3.5" />
-                {t(UI_TEXT.publicFormBadge, lang)}
-              </span>
-              <h1 className="mt-2.5 text-xl font-bold text-emerald-950 sm:text-2xl">
+              <h1 className="text-xl font-bold text-emerald-950 sm:text-2xl">
                 {t(UI_TEXT.portalTitle, lang)}
               </h1>
               <p className="mt-1 text-sm text-slate-600">{t(UI_TEXT.portalSubtitle, lang)}</p>
             </div>
 
             <div className="flex flex-wrap items-center gap-2.5">
-              <button
-                type="button"
-                onClick={() => setShowResumePanel((v) => !v)}
-                className="inline-flex items-center gap-2 rounded-lg border border-emerald-300 bg-emerald-50 px-3.5 py-2 text-sm font-medium text-emerald-900 hover:bg-emerald-100"
-              >
-                <FolderOpen className="h-4 w-4" />
-                {t(UI_TEXT.resumeSubmission, lang)}
-              </button>
               {submissionNumber && (
-                <button
-                  type="button"
-                  onClick={startNewForm}
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
-                >
-                  {t(UI_TEXT.startNewSubmission, lang)}
-                </button>
-              )}
-            </div>
-          </div>
-
-          {/* Resume Panel */}
-          {showResumePanel && (
-            <div className="mt-4 rounded-xl border border-emerald-200 bg-emerald-50/50 p-4">
-              <p className="text-sm font-semibold text-emerald-950">
-                {t(UI_TEXT.resumeSubmission, lang)}
-              </p>
-              <div className="mt-3 grid gap-3 sm:grid-cols-3">
-                <input
-                  type="text"
-                  value={resumeInputId}
-                  onChange={(e) => setResumeInputId(e.target.value)}
-                  placeholder="Submission ID (e.g. GP-2026-...)"
-                  className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-emerald-600 focus:outline-none"
-                />
-                <input
-                  type="text"
-                  value={resumeInputCode}
-                  onChange={(e) => setResumeInputCode(e.target.value)}
-                  placeholder="Resume Code (e.g. ABCD-EFGH-JKLM)"
-                  className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-emerald-600 focus:outline-none"
-                />
-                <button
-                  type="button"
-                  disabled={resuming || !resumeInputId || !resumeInputCode}
-                  onClick={() => performResume(resumeInputId, resumeInputCode)}
-                  className="inline-flex items-center justify-center gap-2 rounded-lg bg-emerald-700 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-800 disabled:opacity-50"
-                >
-                  {resuming && <Loader2 className="h-4 w-4 animate-spin" />}
-                  {lang === "mr" ? "अर्ज उघडा" : "Load Submission"}
-                </button>
-              </div>
-            </div>
-          )}
-
-          {/* Active Draft Reference Banner */}
-          {submissionNumber && resumeCode && (
-            <div className="mt-4 flex flex-col gap-3 rounded-xl border border-emerald-300 bg-emerald-50 px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
-              <div className="flex flex-wrap items-center gap-4 text-sm">
-                <div>
-                  <span className="text-xs text-emerald-700">{t(UI_TEXT.submissionNumberLabel, lang)}: </span>
+                <div className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs">
+                  <span className="text-emerald-700">{t(UI_TEXT.submissionNumberLabel, lang)}: </span>
                   <span className="font-mono font-bold text-emerald-950">{submissionNumber}</span>
                 </div>
-                <div>
-                  <span className="text-xs text-emerald-700">{t(UI_TEXT.resumeCodeLabel, lang)}: </span>
-                  <span className="font-mono font-bold text-emerald-950">{resumeCode}</span>
-                </div>
-                <StatusBadge status={submissionStatus} lang={lang} />
-              </div>
+              )}
               <button
                 type="button"
-                onClick={copyReferenceDetails}
-                className="inline-flex items-center gap-1.5 self-start rounded-md border border-emerald-300 bg-white px-3 py-1.5 text-xs font-medium text-emerald-800 hover:bg-emerald-100"
+                onClick={startNewForm}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
               >
-                <Copy className="h-3.5 w-3.5" />
-                {copiedRef ? "Copied!" : t(UI_TEXT.copyDetails, lang)}
+                <RotateCcw className="h-3.5 w-3.5" />
+                {lang === "mr" ? "नवीन फॉर्म" : "Reset Form"}
               </button>
             </div>
-          )}
-
-          {/* Correction Notice */}
-          {submissionStatus === "CORRECTION_REQUESTED" && correctionRemarks && (
-            <div className="mt-4 rounded-xl border border-orange-300 bg-orange-50 p-4 text-sm text-orange-950">
-              <p className="font-semibold flex items-center gap-2">
-                <AlertCircle className="h-4 w-4 text-orange-700" />
-                {t(UI_TEXT.correctionNoticeTitle, lang)}
-              </p>
-              <p className="mt-1 whitespace-pre-line text-orange-900">{correctionRemarks}</p>
-            </div>
-          )}
+          </div>
         </div>
 
         {/* Progress Bar */}
@@ -720,13 +564,11 @@ export function PublicPortal({
                         ? v.trim().length > 0
                         : v !== null && v !== undefined
                     ) || uploadedFiles.some((f) => f.section_name === sec.key);
-                  const canJump = Boolean(submissionNumber) || sec.number === 1;
 
                   return (
                     <button
                       key={sec.key}
                       type="button"
-                      disabled={!canJump}
                       onClick={() => {
                         setErrorMessage(null);
                         setToastMessage(null);
@@ -735,9 +577,7 @@ export function PublicPortal({
                       className={`flex shrink-0 items-center justify-between gap-2 rounded-lg px-3 py-2 text-left text-xs font-medium transition ${
                         isActive
                           ? "bg-emerald-700 text-white"
-                          : canJump
-                          ? "text-slate-700 hover:bg-emerald-50"
-                          : "cursor-not-allowed text-slate-400"
+                          : "text-slate-700 hover:bg-emerald-50"
                       }`}
                     >
                       <span className="flex items-center gap-2 truncate">
@@ -820,8 +660,8 @@ export function PublicPortal({
                         </label>
                         <div className="mt-2.5">
                           <FileUploader
-                            submissionNumber={submissionNumber}
-                            resumeCode={resumeCode}
+                            submissionNumber={submissionNumber || "GP-DRAFT"}
+                            villageName={villageName}
                             sectionKey={currentSection.key}
                             fieldKey={field.key}
                             accept={field.accept}
@@ -1035,38 +875,6 @@ export function PublicPortal({
                     </div>
                   );
                 })}
-
-                {/* CAPTCHA widget shown when initializing draft (Step 1 without ID) or before Final Submit (Step 16) */}
-                {((!submissionNumber && currentStep === 1) || currentStep === FORM_SECTIONS.length) &&
-                  captcha && (
-                    <div className="rounded-xl border border-emerald-200 bg-emerald-50/50 p-4">
-                      <p className="text-sm font-semibold text-emerald-950">
-                        {t(UI_TEXT.captchaLabel, lang)} <span className="text-rose-600">*</span>
-                      </p>
-                      <div className="mt-2.5 flex flex-wrap items-center gap-3">
-                        <div
-                          className="overflow-hidden rounded-lg border border-emerald-200 bg-white"
-                          dangerouslySetInnerHTML={{ __html: captcha.svg }}
-                        />
-                        <input
-                          type="text"
-                          inputMode="numeric"
-                          value={captchaAnswer}
-                          onChange={(e) => setCaptchaAnswer(e.target.value)}
-                          placeholder={t(UI_TEXT.captchaPlaceholder, lang)}
-                          className="w-36 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-medium focus:border-emerald-600 focus:outline-none"
-                        />
-                        <button
-                          type="button"
-                          onClick={fetchCaptcha}
-                          className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50"
-                        >
-                          <RefreshCw className="h-3.5 w-3.5" />
-                          {t(UI_TEXT.refreshCaptcha, lang)}
-                        </button>
-                      </div>
-                    </div>
-                  )}
               </div>
 
               {/* Footer Controls */}
@@ -1091,23 +899,19 @@ export function PublicPortal({
                 <div className="flex flex-wrap items-center gap-2.5">
                   <button
                     type="button"
-                    disabled={saving || submitting}
-                    onClick={() => saveCurrentSection()}
+                    disabled={savingDraft || submitting}
+                    onClick={() => handleSaveLocalAndNext()}
                     className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-300 bg-emerald-50 px-4 py-2.5 text-sm font-medium text-emerald-900 hover:bg-emerald-100 disabled:opacity-50"
                   >
-                    {saving ? (
-                      <Loader2 className="h-4 w-4 animate-spin" />
-                    ) : (
-                      <Save className="h-4 w-4" />
-                    )}
-                    {saving ? t(UI_TEXT.saving, lang) : t(UI_TEXT.saveProgress, lang)}
+                    <Save className="h-4 w-4" />
+                    {t(UI_TEXT.saveProgress, lang)}
                   </button>
 
                   {currentStep < FORM_SECTIONS.length ? (
                     <button
                       type="button"
-                      disabled={saving}
-                      onClick={() => saveCurrentSection(currentStep + 1)}
+                      disabled={savingDraft}
+                      onClick={() => handleSaveLocalAndNext(currentStep + 1)}
                       className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-700 px-5 py-2.5 text-sm font-semibold text-white hover:bg-emerald-800 disabled:opacity-50"
                     >
                       {t(UI_TEXT.nextStep, lang)}
@@ -1116,7 +920,7 @@ export function PublicPortal({
                   ) : (
                     <button
                       type="button"
-                      disabled={submitting || saving}
+                      disabled={submitting}
                       onClick={handleFinalSubmit}
                       className="inline-flex items-center gap-2 rounded-lg bg-emerald-700 px-5 py-2.5 text-sm font-semibold text-white hover:bg-emerald-800 disabled:opacity-50"
                     >
@@ -1125,7 +929,11 @@ export function PublicPortal({
                       ) : (
                         <Send className="h-4 w-4" />
                       )}
-                      {submitting ? t(UI_TEXT.submitting, lang) : t(UI_TEXT.submitFinal, lang)}
+                      {submitting
+                        ? submitStatusText || t(UI_TEXT.submitting, lang)
+                        : lang === "mr"
+                        ? "सबमिट करा व PDF सेव्ह करा"
+                        : "Submit & Save PDF"}
                     </button>
                   )}
                 </div>
@@ -1141,11 +949,9 @@ export function PublicPortal({
 function HeaderBar({
   lang,
   onToggleLang,
-  onOpenResume,
 }: {
   lang: Language;
   onToggleLang: () => void;
-  onOpenResume: () => void;
 }) {
   return (
     <header className="no-print border-b border-emerald-200 bg-white">
@@ -1165,14 +971,6 @@ function HeaderBar({
         </div>
 
         <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={onOpenResume}
-            className="hidden sm:inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
-          >
-            <FolderOpen className="h-3.5 w-3.5 text-emerald-700" />
-            {lang === "mr" ? "अर्ज शोधा" : "Resume"}
-          </button>
           <button
             type="button"
             onClick={onToggleLang}

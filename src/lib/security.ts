@@ -1,4 +1,3 @@
-import crypto from "crypto";
 import type { NextRequest } from "next/server";
 
 interface RateLimitEntry {
@@ -8,7 +7,6 @@ interface RateLimitEntry {
 
 const rateLimitStore = new Map<string, RateLimitEntry>();
 
-// Prune expired buckets periodically to prevent unbounded memory growth
 function pruneExpiredBuckets(now: number) {
   if (rateLimitStore.size < 500) return;
   for (const [key, entry] of rateLimitStore.entries()) {
@@ -93,114 +91,4 @@ export function sanitizeJsonValue(value: unknown, depth = 0): unknown {
     return result;
   }
   return null;
-}
-
-function getCaptchaSecret(): string {
-  const secret = process.env.CAPTCHA_SECRET || process.env.AUTH_SECRET;
-  if (!secret || secret.length < 16) {
-    if (process.env.NODE_ENV === "production") {
-      throw new Error("CAPTCHA_SECRET or AUTH_SECRET must be set in production.");
-    }
-    return "dev-only-captcha-secret-change-me";
-  }
-  return secret;
-}
-
-export interface CaptchaChallenge {
-  token: string;
-  question: string;
-  svg: string;
-  expiresAt: number;
-}
-
-export function createCaptchaChallenge(): CaptchaChallenge {
-  const a = crypto.randomInt(2, 18);
-  const b = crypto.randomInt(1, 14);
-  const useSubtraction = a > b && crypto.randomInt(0, 2) === 1;
-  const answer = useSubtraction ? a - b : a + b;
-  const operator = useSubtraction ? "-" : "+";
-  const question = `${a} ${operator} ${b} = ?`;
-  const expiresAt = Date.now() + 1000 * 60 * 15; // 15 min
-  const nonce = crypto.randomBytes(6).toString("hex");
-
-  const payload = `${answer}:${expiresAt}:${nonce}`;
-  const sig = crypto
-    .createHmac("sha256", getCaptchaSecret())
-    .update(payload)
-    .digest("hex");
-
-  const token = Buffer.from(`${payload}:${sig}`).toString("base64url");
-
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="160" height="44" viewBox="0 0 160 44" role="img" aria-label="Security verification math challenge">
-    <rect width="160" height="44" rx="8" fill="#f0fdf4" stroke="#bbf7d0" />
-    <path d="M8 ${crypto.randomInt(10, 34)} Q 80 ${crypto.randomInt(4, 40)} 152 ${crypto.randomInt(10, 34)}" stroke="#86efac" stroke-width="1.5" fill="none" />
-    <text x="80" y="29" text-anchor="middle" font-family="monospace" font-size="20" font-weight="700" fill="#14532d" letter-spacing="2">${a} ${operator} ${b} = ?</text>
-  </svg>`;
-
-  return { token, question, svg, expiresAt };
-}
-
-export async function verifyHumanChallenge(
-  captchaToken: string | undefined,
-  captchaAnswer: string | undefined,
-  turnstileToken: string | undefined,
-  clientIp: string
-): Promise<{ valid: boolean; error?: string }> {
-  // Optional Cloudflare Turnstile verification if configured
-  const turnstileSecret = process.env.TURNSTILE_SECRET_KEY;
-  if (turnstileSecret && turnstileToken) {
-    try {
-      const formData = new URLSearchParams();
-      formData.append("secret", turnstileSecret);
-      formData.append("response", turnstileToken);
-      formData.append("remoteip", clientIp);
-
-      const resp = await fetch("https://challenges.cloudflare.com/turnstile/v0/siteverify", {
-        method: "POST",
-        body: formData,
-      });
-      const json = (await resp.json()) as { success?: boolean };
-      if (json.success) return { valid: true };
-      return { valid: false, error: "Turnstile verification failed." };
-    } catch {
-      return { valid: false, error: "Unable to verify Turnstile challenge." };
-    }
-  }
-
-  if (!captchaToken || !captchaAnswer) {
-    return { valid: false, error: "Please complete the security verification challenge." };
-  }
-
-  try {
-    const decoded = Buffer.from(captchaToken, "base64url").toString("utf8");
-    const parts = decoded.split(":");
-    if (parts.length !== 4) {
-      return { valid: false, error: "Invalid verification token." };
-    }
-    const [expectedAnswer, expiresAtStr, nonce, providedSig] = parts;
-    const expiresAt = Number(expiresAtStr);
-    if (!Number.isFinite(expiresAt) || expiresAt < Date.now()) {
-      return { valid: false, error: "Verification challenge expired. Please refresh it." };
-    }
-
-    const payload = `${expectedAnswer}:${expiresAtStr}:${nonce}`;
-    const expectedSig = crypto
-      .createHmac("sha256", getCaptchaSecret())
-      .update(payload)
-      .digest("hex");
-
-    const sigA = Buffer.from(providedSig, "hex");
-    const sigB = Buffer.from(expectedSig, "hex");
-    if (sigA.length !== sigB.length || !crypto.timingSafeEqual(sigA, sigB)) {
-      return { valid: false, error: "Invalid verification signature." };
-    }
-
-    if (captchaAnswer.trim() !== expectedAnswer) {
-      return { valid: false, error: "Incorrect verification answer. Please try again." };
-    }
-
-    return { valid: true };
-  } catch {
-    return { valid: false, error: "Verification check failed." };
-  }
 }

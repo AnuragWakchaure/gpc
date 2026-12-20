@@ -26,9 +26,9 @@ interface SubmissionRow {
   contact_person: string;
   mobile_number: string;
   status: string;
-  submitted_at: string | null;
-  updated_at: string;
-  _count: { files: number; sections: number };
+  bytes: number;
+  secure_url: string;
+  submitted_at: string;
 }
 
 interface StatsData {
@@ -38,7 +38,6 @@ interface StatsData {
   approved: number;
   rejected: number;
   correctionRequested: number;
-  draft: number;
 }
 
 export default function AdminOverviewPage() {
@@ -52,7 +51,7 @@ export default function AdminOverviewPage() {
       try {
         const res = await fetch("/api/admin/submissions?pageSize=8", { cache: "no-store" });
         const data = await res.json();
-        if (!res.ok) throw new Error(data.error || "Failed to load dashboard.");
+        if (!res.ok) throw new Error(data.error || "Failed to load submissions.");
         setStats(data.stats);
         setRecent(data.submissions || []);
       } catch (err) {
@@ -67,7 +66,7 @@ export default function AdminOverviewPage() {
   return (
     <AdminShell
       title="Dashboard Overview"
-      subtitle="Monitor Gram Panchayat submissions, review status, and export records"
+      subtitle="View submitted Gram Panchayat PDFs stored in Cloudinary"
       actions={
         <>
           <a
@@ -81,7 +80,7 @@ export default function AdminOverviewPage() {
             href="/admin/submissions"
             className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-700 px-3.5 py-2 text-xs font-semibold text-white hover:bg-emerald-800"
           >
-            View All Submissions
+            View All Submitted PDFs
           </Link>
         </>
       }
@@ -96,69 +95,18 @@ export default function AdminOverviewPage() {
         </div>
       ) : (
         <div className="space-y-6">
-          {/* Stat Cards */}
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
-            <StatCard
-              label="Total Submissions"
-              value={stats?.total || 0}
-              icon={FolderKanban}
-              tone="emerald"
-            />
-            <StatCard
-              label="Pending"
-              value={stats?.pending || 0}
-              icon={Clock}
-              tone="amber"
-            />
-            <StatCard
-              label="Under Review"
-              value={stats?.underReview || 0}
-              icon={SearchCheck}
-              tone="sky"
-            />
-            <StatCard
-              label="Approved"
-              value={stats?.approved || 0}
-              icon={CheckCircle2}
-              tone="green"
-            />
-            <StatCard
-              label="Rejected"
-              value={stats?.rejected || 0}
-              icon={XCircle}
-              tone="rose"
-            />
+            <StatCard label="Total PDFs" value={stats?.total || 0} icon={FolderKanban} tone="emerald" />
+            <StatCard label="Pending" value={stats?.pending || 0} icon={Clock} tone="amber" />
+            <StatCard label="Under Review" value={stats?.underReview || 0} icon={SearchCheck} tone="sky" />
+            <StatCard label="Approved" value={stats?.approved || 0} icon={CheckCircle2} tone="green" />
+            <StatCard label="Rejected" value={stats?.rejected || 0} icon={XCircle} tone="rose" />
           </div>
 
-          {/* Quick Secondary Banner */}
-          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-emerald-200 bg-white px-5 py-3.5 text-sm">
-            <div className="flex flex-wrap items-center gap-5">
-              <span>
-                Correction Requested:{" "}
-                <strong className="text-orange-700">{stats?.correctionRequested || 0}</strong>
-              </span>
-              <span>
-                In-Progress Drafts:{" "}
-                <strong className="text-slate-700">{stats?.draft || 0}</strong>
-              </span>
-            </div>
-            <Link
-              href="/admin/documents"
-              className="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-700 hover:underline"
-            >
-              <Download className="h-3.5 w-3.5" />
-              Browse Uploaded Files →
-            </Link>
-          </div>
-
-          {/* Recent Submissions */}
           <div className="rounded-2xl border border-emerald-200 bg-white shadow-xs overflow-hidden">
             <div className="flex items-center justify-between border-b border-slate-100 px-5 py-4">
-              <h2 className="text-base font-bold text-emerald-950">Recent Submissions</h2>
-              <Link
-                href="/admin/submissions"
-                className="text-xs font-semibold text-emerald-700 hover:underline"
-              >
+              <h2 className="text-base font-bold text-emerald-950">Recent Submitted PDFs</h2>
+              <Link href="/admin/submissions" className="text-xs font-semibold text-emerald-700 hover:underline">
                 See all →
               </Link>
             </div>
@@ -170,16 +118,16 @@ export default function AdminOverviewPage() {
                     <th className="px-4 py-3">Gram Panchayat / Village</th>
                     <th className="px-4 py-3">District / Taluka</th>
                     <th className="px-4 py-3">Contact</th>
-                    <th className="px-4 py-3">Files</th>
+                    <th className="px-4 py-3">PDF Size</th>
                     <th className="px-4 py-3">Status</th>
-                    <th className="px-4 py-3 text-right">Action</th>
+                    <th className="px-4 py-3 text-right">Actions</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
                   {recent.length === 0 ? (
                     <tr>
                       <td colSpan={7} className="px-4 py-10 text-center text-slate-500">
-                        No Gram Panchayat submissions recorded yet.
+                        No Gram Panchayat PDFs submitted yet.
                       </td>
                     </tr>
                   ) : (
@@ -200,19 +148,30 @@ export default function AdminOverviewPage() {
                           <p className="text-slate-500">{row.mobile_number}</p>
                         </td>
                         <td className="px-4 py-3 text-xs text-slate-700">
-                          {row._count.files}
+                          {Math.max(1, Math.round(row.bytes / 1024))} KB
                         </td>
                         <td className="px-4 py-3">
                           <StatusBadge status={row.status} />
                         </td>
                         <td className="px-4 py-3 text-right">
-                          <Link
-                            href={`/admin/submissions/${row.id}`}
-                            className="inline-flex items-center gap-1 rounded-lg border border-emerald-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-emerald-800 hover:bg-emerald-50"
-                          >
-                            <Eye className="h-3.5 w-3.5" />
-                            Review
-                          </Link>
+                          <div className="inline-flex items-center gap-1.5">
+                            <a
+                              href={row.secure_url}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                            >
+                              <Download className="h-3.5 w-3.5" />
+                              PDF
+                            </a>
+                            <Link
+                              href={`/admin/submissions/${row.id}`}
+                              className="inline-flex items-center gap-1 rounded-lg border border-emerald-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-emerald-800 hover:bg-emerald-50"
+                            >
+                              <Eye className="h-3.5 w-3.5" />
+                              Details
+                            </Link>
+                          </div>
                         </td>
                       </tr>
                     ))
