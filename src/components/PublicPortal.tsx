@@ -229,6 +229,7 @@ export function PublicPortal() {
       );
       if (goToStep) {
         setCurrentStep(goToStep);
+        window.scrollTo({ top: 0, behavior: "smooth" });
       } else {
         setToastMessage(
           lang === "mr"
@@ -429,12 +430,12 @@ export function PublicPortal() {
               </div>
             </div>
 
-            <div className="no-print mt-6 flex flex-wrap items-center justify-center gap-3">
+            <div className="no-print mt-6 flex flex-col items-stretch justify-center gap-3 sm:flex-row sm:flex-wrap sm:items-center">
               <a
                 href={submittedPdfUrl}
                 target="_blank"
                 rel="noreferrer"
-                className="inline-flex items-center gap-2 rounded-lg bg-emerald-700 px-5 py-2.5 text-sm font-semibold text-white hover:bg-emerald-800"
+                className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-lg bg-emerald-700 px-5 py-2.5 text-sm font-semibold text-white hover:bg-emerald-800"
               >
                 <ExternalLink className="h-4 w-4" />
                 {lang === "mr" ? "PDF पहा" : "View Saved PDF"}
@@ -442,7 +443,7 @@ export function PublicPortal() {
               <a
                 href={submittedPdfUrl}
                 download={submittedPdfName}
-                className="inline-flex items-center gap-2 rounded-lg border border-emerald-300 bg-emerald-50 px-4 py-2.5 text-sm font-semibold text-emerald-900 hover:bg-emerald-100"
+                className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-lg border border-emerald-300 bg-emerald-50 px-4 py-2.5 text-sm font-semibold text-emerald-900 hover:bg-emerald-100"
               >
                 <Download className="h-4 w-4" />
                 {lang === "mr" ? "PDF डाउनलोड करा" : "Download PDF"}
@@ -450,7 +451,7 @@ export function PublicPortal() {
               <button
                 type="button"
                 onClick={() => window.print()}
-                className="inline-flex items-center gap-2 rounded-lg border border-slate-300 bg-white px-4 py-2.5 text-sm font-medium text-slate-700 hover:bg-slate-50"
+                className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-lg border border-slate-300 bg-white px-4 py-2.5 text-sm font-medium text-slate-700 hover:bg-slate-50"
               >
                 <Printer className="h-4 w-4" />
                 {t(UI_TEXT.printReceipt, lang)}
@@ -458,7 +459,7 @@ export function PublicPortal() {
               <button
                 type="button"
                 onClick={startNewForm}
-                className="inline-flex items-center gap-2 rounded-lg border border-slate-300 bg-white px-4 py-2.5 text-sm font-medium text-slate-700 hover:bg-slate-50"
+                className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-lg border border-slate-300 bg-white px-4 py-2.5 text-sm font-medium text-slate-700 hover:bg-slate-50"
               >
                 <RotateCcw className="h-4 w-4" />
                 {t(UI_TEXT.startAnother, lang)}
@@ -477,10 +478,10 @@ export function PublicPortal() {
         onToggleLang={() => setLang((l) => (l === "en" ? "mr" : "en"))}
       />
 
-      <main className="mx-auto max-w-7xl px-4 py-6 sm:px-6 lg:px-8">
+      <main className="mx-auto max-w-7xl px-3 py-4 sm:px-6 sm:py-6 lg:px-8">
         {/* Progress Bar */}
-        <div className="mb-6 rounded-xl border border-emerald-200 bg-white p-4 shadow-xs">
-          <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
+        <div className="mb-4 rounded-xl border border-emerald-200 bg-white p-3.5 shadow-xs sm:mb-6 sm:p-4">
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs sm:text-sm">
             <span className="font-semibold text-emerald-950">
               {t(UI_TEXT.stepOf, lang)
                 .replace("{current}", String(currentStep))
@@ -501,14 +502,32 @@ export function PublicPortal() {
           </div>
         </div>
 
-        <div className="grid gap-6 lg:grid-cols-12">
+        <div className="grid gap-5 lg:grid-cols-12 lg:gap-6">
           {/* Step Sidebar */}
-          <aside className="lg:col-span-4 xl:col-span-3">
+          <aside className="min-w-0 lg:col-span-4 xl:col-span-3">
             <div className="rounded-2xl border border-emerald-200 bg-white p-3 shadow-xs">
-              <p className="px-2 pb-2 text-xs font-semibold uppercase tracking-wider text-emerald-800">
-                {lang === "mr" ? "१६ विभाग" : "All 16 Form Sections"}
-              </p>
-              <nav className="flex gap-1.5 overflow-x-auto pb-1 lg:flex-col lg:overflow-visible">
+              <div className="flex items-center justify-between gap-2 px-1 pb-2">
+                <p className="text-xs font-semibold uppercase tracking-wider text-emerald-800">
+                  {lang === "mr" ? "१६ विभाग" : "All 16 Form Sections"}
+                </p>
+                <select
+                  aria-label={lang === "mr" ? "विभाग निवडा" : "Jump to section"}
+                  value={currentStep}
+                  onChange={(e) => {
+                    setErrorMessage(null);
+                    setToastMessage(null);
+                    setCurrentStep(Number(e.target.value));
+                  }}
+                  className="max-w-[180px] rounded-md border border-emerald-200 bg-emerald-50/70 px-2 py-1 text-xs font-medium text-emerald-950 focus:border-emerald-600 focus:outline-none lg:hidden"
+                >
+                  {FORM_SECTIONS.map((sec) => (
+                    <option key={sec.key} value={sec.number}>
+                      {t(sec.title, lang)}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <nav className="flex snap-x gap-1.5 overflow-x-auto pb-1 lg:flex-col lg:overflow-visible lg:pb-0">
                 {FORM_SECTIONS.map((sec) => {
                   const isActive = sec.number === currentStep;
                   const data = sectionValues[sec.key] || {};
@@ -563,8 +582,8 @@ export function PublicPortal() {
           </aside>
 
           {/* Active Step Form Card */}
-          <section className="lg:col-span-8 xl:col-span-9">
-            <div className="rounded-2xl border border-emerald-200 bg-white p-5 sm:p-7 shadow-xs">
+          <section className="min-w-0 lg:col-span-8 xl:col-span-9">
+            <div className="rounded-2xl border border-emerald-200 bg-white p-4 sm:p-7 shadow-xs">
               <div className="border-b border-slate-100 pb-4">
                 <h2 className="text-lg font-bold text-emerald-950 sm:text-xl">
                   {t(currentSection.title, lang)}
@@ -600,7 +619,7 @@ export function PublicPortal() {
                 />
               </div>
 
-              <div className="mt-6 space-y-5">
+              <div className="mt-6 grid gap-5 md:grid-cols-2">
                 {currentSection.fields.map((field) => {
                   const val = getFieldValue(currentSection.key, field.key);
 
@@ -611,7 +630,7 @@ export function PublicPortal() {
                     return (
                       <div
                         key={field.key}
-                        className="rounded-xl border border-slate-200 bg-slate-50/60 p-4"
+                        className="rounded-xl border border-slate-200 bg-slate-50/60 p-4 md:col-span-2"
                       >
                         <label className="block text-sm font-semibold text-slate-800">
                           {t(field.label, lang)}
@@ -656,9 +675,9 @@ export function PublicPortal() {
                     return (
                       <div
                         key={field.key}
-                        className="rounded-xl border border-slate-200 bg-slate-50/60 p-4"
+                        className="rounded-xl border border-slate-200 bg-slate-50/60 p-4 md:col-span-2"
                       >
-                        <div className="flex items-center justify-between gap-2">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
                           <label className="text-sm font-semibold text-slate-800">
                             {t(field.label, lang)}
                           </label>
@@ -703,7 +722,7 @@ export function PublicPortal() {
                                               e.target.value
                                             )
                                           }
-                                          className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-sm focus:border-emerald-600 focus:outline-none"
+                                          className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-base sm:py-1.5 sm:text-sm focus:border-emerald-600 focus:outline-none"
                                         >
                                           <option value="">-- Select --</option>
                                           {(sf.options || []).map((opt) => (
@@ -725,7 +744,7 @@ export function PublicPortal() {
                                               e.target.value
                                             )
                                           }
-                                          className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-sm focus:border-emerald-600 focus:outline-none"
+                                          className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-base sm:py-1.5 sm:text-sm focus:border-emerald-600 focus:outline-none"
                                         />
                                       ) : (
                                         <input
@@ -740,7 +759,7 @@ export function PublicPortal() {
                                               e.target.value
                                             )
                                           }
-                                          className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-sm focus:border-emerald-600 focus:outline-none"
+                                          className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-base sm:py-1.5 sm:text-sm focus:border-emerald-600 focus:outline-none"
                                         />
                                       )}
                                     </div>
@@ -770,7 +789,7 @@ export function PublicPortal() {
                     return (
                       <label
                         key={field.key}
-                        className="flex items-start gap-3 rounded-xl border border-emerald-200 bg-emerald-50/50 p-4 cursor-pointer"
+                        className="flex items-start gap-3 rounded-xl border border-emerald-200 bg-emerald-50/50 p-4 cursor-pointer md:col-span-2"
                       >
                         <input
                           type="checkbox"
@@ -778,7 +797,7 @@ export function PublicPortal() {
                           onChange={(e) =>
                             updateField(currentSection.key, field.key, e.target.checked)
                           }
-                          className="mt-1 h-4 w-4 rounded border-emerald-400 text-emerald-700 focus:ring-emerald-600"
+                          className="mt-1 h-4 w-4 shrink-0 rounded border-emerald-400 text-emerald-700 focus:ring-emerald-600"
                         />
                         <span className="text-sm font-medium text-slate-800">
                           {t(field.label, lang)}
@@ -789,7 +808,10 @@ export function PublicPortal() {
                   }
 
                   return (
-                    <div key={field.key}>
+                    <div
+                      key={field.key}
+                      className={field.type === "textarea" ? "md:col-span-2" : ""}
+                    >
                       <label className="block text-sm font-medium text-slate-800">
                         {t(field.label, lang)}
                         {field.required && <span className="ml-1 text-rose-600">*</span>}
@@ -802,7 +824,7 @@ export function PublicPortal() {
                           onChange={(e) =>
                             updateField(currentSection.key, field.key, e.target.value)
                           }
-                          className="mt-1.5 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-600/20"
+                          className="mt-1.5 w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-base text-slate-900 sm:py-2 sm:text-sm focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-600/20"
                         />
                       ) : field.type === "select" ? (
                         <select
@@ -810,7 +832,7 @@ export function PublicPortal() {
                           onChange={(e) =>
                             updateField(currentSection.key, field.key, e.target.value)
                           }
-                          className="mt-1.5 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-600/20"
+                          className="mt-1.5 w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-base text-slate-900 sm:py-2 sm:text-sm focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-600/20"
                         >
                           <option value="">-- Select --</option>
                           {(field.options || []).map((opt) => (
@@ -827,7 +849,7 @@ export function PublicPortal() {
                           onChange={(e) =>
                             updateField(currentSection.key, field.key, e.target.value)
                           }
-                          className="mt-1.5 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-600/20"
+                          className="mt-1.5 w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-base text-slate-900 sm:py-2 sm:text-sm focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-600/20"
                         />
                       )}
                     </div>
@@ -836,8 +858,8 @@ export function PublicPortal() {
               </div>
 
               {/* Footer Controls */}
-              <div className="mt-8 flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-5">
-                <div className="flex items-center gap-2">
+              <div className="mt-8 flex flex-col-reverse gap-3 border-t border-slate-100 pt-5 sm:flex-row sm:items-center sm:justify-between">
+                <div className="flex items-center">
                   {currentStep > 1 && (
                     <button
                       type="button"
@@ -845,8 +867,9 @@ export function PublicPortal() {
                         setErrorMessage(null);
                         setToastMessage(null);
                         setCurrentStep((s) => Math.max(1, s - 1));
+                        window.scrollTo({ top: 0, behavior: "smooth" });
                       }}
-                      className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-4 py-2.5 text-sm font-medium text-slate-700 hover:bg-slate-50"
+                      className="inline-flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-lg border border-slate-300 bg-white px-4 py-2.5 text-sm font-medium text-slate-700 hover:bg-slate-50 sm:w-auto"
                     >
                       <ChevronLeft className="h-4 w-4" />
                       {t(UI_TEXT.previousStep, lang)}
@@ -854,12 +877,12 @@ export function PublicPortal() {
                   )}
                 </div>
 
-                <div className="flex flex-wrap items-center gap-2.5">
+                <div className="flex flex-col gap-2.5 sm:flex-row sm:flex-wrap sm:items-center">
                   <button
                     type="button"
                     disabled={savingDraft || submitting}
                     onClick={() => handleSaveLocalAndNext()}
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-300 bg-emerald-50 px-4 py-2.5 text-sm font-medium text-emerald-900 hover:bg-emerald-100 disabled:opacity-50"
+                    className="inline-flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-lg border border-emerald-300 bg-emerald-50 px-4 py-2.5 text-sm font-medium text-emerald-900 hover:bg-emerald-100 disabled:opacity-50 sm:w-auto"
                   >
                     <Save className="h-4 w-4" />
                     {t(UI_TEXT.saveProgress, lang)}
@@ -870,7 +893,7 @@ export function PublicPortal() {
                       type="button"
                       disabled={savingDraft}
                       onClick={() => handleSaveLocalAndNext(currentStep + 1)}
-                      className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-700 px-5 py-2.5 text-sm font-semibold text-white hover:bg-emerald-800 disabled:opacity-50"
+                      className="inline-flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-lg bg-emerald-700 px-5 py-2.5 text-sm font-semibold text-white hover:bg-emerald-800 disabled:opacity-50 sm:w-auto"
                     >
                       {t(UI_TEXT.nextStep, lang)}
                       <ChevronRight className="h-4 w-4" />
@@ -880,7 +903,7 @@ export function PublicPortal() {
                       type="button"
                       disabled={submitting}
                       onClick={handleFinalSubmit}
-                      className="inline-flex items-center gap-2 rounded-lg bg-emerald-700 px-5 py-2.5 text-sm font-semibold text-white hover:bg-emerald-800 disabled:opacity-50"
+                      className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-lg bg-emerald-700 px-5 py-2.5 text-sm font-semibold text-white hover:bg-emerald-800 disabled:opacity-50 sm:w-auto"
                     >
                       {submitting ? (
                         <Loader2 className="h-4 w-4 animate-spin" />
@@ -928,11 +951,11 @@ function HeaderBar({
           </div>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 shrink-0">
           <button
             type="button"
             onClick={onToggleLang}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-300 bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-900 hover:bg-emerald-100"
+            className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-emerald-300 bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-900 hover:bg-emerald-100"
           >
             <Globe className="h-3.5 w-3.5" />
             {t(UI_TEXT.languageToggleLabel, lang)}

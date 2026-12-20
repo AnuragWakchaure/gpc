@@ -89,7 +89,7 @@ export default function AdminSubmissionsPage() {
     >
       <div className="mb-5 grid gap-3 rounded-2xl border border-emerald-200 bg-white p-4 sm:grid-cols-2 lg:grid-cols-4">
         <div className="relative">
-          <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
+          <Search className="pointer-events-none absolute left-3 top-3 sm:top-2.5 h-4 w-4 text-slate-400" />
           <input
             type="text"
             value={search}
@@ -98,7 +98,7 @@ export default function AdminSubmissionsPage() {
               setSearch(e.target.value);
             }}
             placeholder="Search village, GP, ID, mobile..."
-            className="w-full rounded-lg border border-slate-300 py-2 pl-9 pr-3 text-sm focus:border-emerald-600 focus:outline-none"
+            className="w-full rounded-lg border border-slate-300 py-2 pl-9 pr-3 text-base sm:text-sm focus:border-emerald-600 focus:outline-none"
           />
         </div>
 
@@ -109,7 +109,7 @@ export default function AdminSubmissionsPage() {
             setDistrict(e.target.value);
             setTaluka("");
           }}
-          className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-emerald-600 focus:outline-none"
+          className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-base sm:text-sm focus:border-emerald-600 focus:outline-none"
         >
           <option value="">All Districts</option>
           {districts.map((d) => (
@@ -125,7 +125,7 @@ export default function AdminSubmissionsPage() {
             setPage(1);
             setTaluka(e.target.value);
           }}
-          className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-emerald-600 focus:outline-none"
+          className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-base sm:text-sm focus:border-emerald-600 focus:outline-none"
         >
           <option value="">All Talukas</option>
           {talukas.map((t) => (
@@ -141,7 +141,7 @@ export default function AdminSubmissionsPage() {
             setPage(1);
             setStatus(e.target.value);
           }}
-          className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-emerald-600 focus:outline-none"
+          className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-base sm:text-sm focus:border-emerald-600 focus:outline-none"
         >
           <option value="ALL">All Statuses</option>
           <option value="PENDING">Pending Review</option>
@@ -153,7 +153,57 @@ export default function AdminSubmissionsPage() {
       </div>
 
       <div className="overflow-hidden rounded-2xl border border-emerald-200 bg-white shadow-xs">
-        <div className="overflow-x-auto">
+        {/* Mobile Card List */}
+        <div className="divide-y divide-slate-100 md:hidden">
+          {loading ? (
+            <div className="px-4 py-14 text-center text-emerald-700">
+              <Loader2 className="mx-auto h-6 w-6 animate-spin" />
+            </div>
+          ) : submissions.length === 0 ? (
+            <p className="px-4 py-14 text-center text-sm text-slate-500">
+              No submitted PDFs match your filters.
+            </p>
+          ) : (
+            submissions.map((row) => (
+              <div key={row.id} className="space-y-2.5 p-4">
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <p className="truncate font-semibold text-slate-900">{row.gram_panchayat_name}</p>
+                    <p className="text-xs text-slate-500">
+                      {row.village_name} • {row.district} / {row.taluka}
+                    </p>
+                  </div>
+                  <StatusBadge status={row.status} />
+                </div>
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600">
+                  <span>{row.contact_person} ({row.mobile_number})</span>
+                  <span className="font-mono">{Math.max(1, Math.round(row.bytes / 1024))} KB</span>
+                </div>
+                <div className="flex items-center gap-2 pt-1">
+                  <a
+                    href={row.secure_url}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex flex-1 items-center justify-center gap-1 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                  >
+                    <Download className="h-3.5 w-3.5" />
+                    PDF
+                  </a>
+                  <Link
+                    href={`/admin/submissions/${row.id}`}
+                    className="inline-flex flex-1 items-center justify-center gap-1 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-800 hover:bg-emerald-100"
+                  >
+                    <Eye className="h-3.5 w-3.5" />
+                    Open
+                  </Link>
+                </div>
+              </div>
+            ))
+          )}
+        </div>
+
+        {/* Tablet / Desktop Table */}
+        <div className="hidden overflow-x-auto md:block">
           <table className="w-full text-left text-sm">
             <thead className="bg-emerald-50/60 text-xs uppercase text-emerald-900">
               <tr>

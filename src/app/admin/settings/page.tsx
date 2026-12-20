@@ -29,8 +29,8 @@ export default function AdminSettingsPage() {
           <p className="mt-1 text-xs text-slate-600">
             Share this single link with all 100+ Gram Panchayats. When officials click Submit, the complete form is converted into a PDF and saved directly on Cloudinary.
           </p>
-          <div className="mt-3 flex flex-wrap items-center gap-2">
-            <code className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-950">
+          <div className="mt-3 flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
+            <code className="break-all rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-950">
               {typeof window !== "undefined" ? window.location.origin : "https://your-domain.vercel.app"}/
             </code>
             <button

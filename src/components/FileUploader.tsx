@@ -192,9 +192,9 @@ export function FileUploader({
 
   return (
     <div className="space-y-2.5">
-      <div className="flex flex-wrap items-center gap-3">
+      <div className="flex flex-col items-start gap-2 sm:flex-row sm:flex-wrap sm:items-center sm:gap-3">
         <label
-          className={`inline-flex items-center gap-2 rounded-lg border px-3.5 py-2 text-sm font-medium transition ${
+          className={`inline-flex min-h-[40px] w-full sm:w-auto items-center justify-center gap-2 rounded-lg border px-3.5 py-2 text-sm font-medium transition ${
             disabled || uploading
               ? "cursor-not-allowed border-slate-200 bg-slate-100 text-slate-400"
               : "cursor-pointer border-emerald-300 bg-emerald-50 text-emerald-800 hover:bg-emerald-100"

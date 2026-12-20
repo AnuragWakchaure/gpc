@@ -125,21 +125,21 @@ export default function AdminSubmissionDetailPage() {
       ) : (
         <div className="grid gap-6 lg:grid-cols-12">
           {/* Embedded PDF Viewer */}
-          <div className="space-y-5 lg:col-span-8">
+          <div className="min-w-0 space-y-5 lg:col-span-8">
             <div className="rounded-2xl border border-emerald-200 bg-white p-4 shadow-xs">
               <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
-                <div>
+                <div className="min-w-0">
                   <h2 className="text-base font-bold text-emerald-950">Generated Form PDF</h2>
-                  <p className="text-xs text-slate-500">
+                  <p className="truncate text-xs text-slate-500">
                     {Math.max(1, Math.round(submission.bytes / 1024))} KB • {submission.public_id}
                   </p>
                 </div>
-                <div className="flex items-center gap-2">
+                <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
                   <a
                     href={submission.secure_url}
                     target="_blank"
                     rel="noreferrer"
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-300 bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-900 hover:bg-emerald-100"
+                    className="inline-flex flex-1 sm:flex-none items-center justify-center gap-1.5 rounded-lg border border-emerald-300 bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-900 hover:bg-emerald-100"
                   >
                     <ExternalLink className="h-3.5 w-3.5" />
                     Open Tab
@@ -147,7 +147,7 @@ export default function AdminSubmissionDetailPage() {
                   <a
                     href={submission.secure_url}
                     download={`${submission.submission_number}.pdf`}
-                    className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-800"
+                    className="inline-flex flex-1 sm:flex-none items-center justify-center gap-1.5 rounded-lg bg-emerald-700 px-3 py-2 text-xs font-semibold text-white hover:bg-emerald-800"
                   >
                     <Download className="h-3.5 w-3.5" />
                     Download PDF
@@ -157,7 +157,7 @@ export default function AdminSubmissionDetailPage() {
 
               <iframe
                 src={submission.secure_url}
-                className="mt-3 h-[75vh] w-full rounded-lg border border-slate-200 bg-slate-50"
+                className="mt-3 h-[55vh] sm:h-[68vh] lg:h-[75vh] w-full rounded-lg border border-slate-200 bg-slate-50"
                 title={`PDF ${submission.submission_number}`}
               />
             </div>
@@ -202,7 +202,7 @@ export default function AdminSubmissionDetailPage() {
           </div>
 
           {/* Right Sidebar: Metadata & Status Control */}
-          <aside className="space-y-5 lg:col-span-4">
+          <aside className="min-w-0 space-y-5 lg:col-span-4">
             <div className="rounded-2xl border border-emerald-200 bg-white p-5 shadow-xs">
               <div className="flex items-center justify-between">
                 <h3 className="text-sm font-bold text-emerald-950">Submission Summary</h3>

@@ -95,7 +95,7 @@ export default function AdminOverviewPage() {
         </div>
       ) : (
         <div className="space-y-6">
-          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
+          <div className="grid grid-cols-2 gap-3 sm:gap-4 md:grid-cols-3 lg:grid-cols-5">
             <StatCard label="Total PDFs" value={stats?.total || 0} icon={FolderKanban} tone="emerald" />
             <StatCard label="Pending" value={stats?.pending || 0} icon={Clock} tone="amber" />
             <StatCard label="Under Review" value={stats?.underReview || 0} icon={SearchCheck} tone="sky" />
@@ -104,13 +104,60 @@ export default function AdminOverviewPage() {
           </div>
 
           <div className="rounded-2xl border border-emerald-200 bg-white shadow-xs overflow-hidden">
-            <div className="flex items-center justify-between border-b border-slate-100 px-5 py-4">
+            <div className="flex items-center justify-between border-b border-slate-100 px-4 py-4 sm:px-5">
               <h2 className="text-base font-bold text-emerald-950">Recent Submitted PDFs</h2>
               <Link href="/admin/submissions" className="text-xs font-semibold text-emerald-700 hover:underline">
                 See all →
               </Link>
             </div>
-            <div className="overflow-x-auto">
+
+            {/* Mobile Card List */}
+            <div className="divide-y divide-slate-100 md:hidden">
+              {recent.length === 0 ? (
+                <p className="px-4 py-10 text-center text-sm text-slate-500">
+                  No Gram Panchayat PDFs submitted yet.
+                </p>
+              ) : (
+                recent.map((row) => (
+                  <div key={row.id} className="space-y-2.5 p-4">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <p className="truncate font-semibold text-slate-900">{row.gram_panchayat_name}</p>
+                        <p className="text-xs text-slate-500">
+                          {row.village_name} • {row.district} / {row.taluka}
+                        </p>
+                      </div>
+                      <StatusBadge status={row.status} />
+                    </div>
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600">
+                      <span>{row.contact_person} ({row.mobile_number})</span>
+                      <span className="font-mono">{Math.max(1, Math.round(row.bytes / 1024))} KB</span>
+                    </div>
+                    <div className="flex items-center gap-2 pt-1">
+                      <a
+                        href={row.secure_url}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="inline-flex flex-1 items-center justify-center gap-1 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                      >
+                        <Download className="h-3.5 w-3.5" />
+                        PDF
+                      </a>
+                      <Link
+                        href={`/admin/submissions/${row.id}`}
+                        className="inline-flex flex-1 items-center justify-center gap-1 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-800 hover:bg-emerald-100"
+                      >
+                        <Eye className="h-3.5 w-3.5" />
+                        Details
+                      </Link>
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
+
+            {/* Tablet / Desktop Table */}
+            <div className="hidden overflow-x-auto md:block">
               <table className="w-full text-left text-sm">
                 <thead className="bg-emerald-50/60 text-xs uppercase text-emerald-900">
                   <tr>
