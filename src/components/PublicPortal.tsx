@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import Link from "next/link";
 import {
   AlertCircle,
   CheckCircle2,
@@ -405,20 +404,6 @@ export function PublicPortal() {
 
             <div className="mt-8 grid gap-4 rounded-xl border border-emerald-200 bg-emerald-50/60 p-5 sm:grid-cols-2">
               <div>
-                <p className="text-xs font-medium uppercase tracking-wide text-emerald-800">
-                  {t(UI_TEXT.submissionNumberLabel, lang)}
-                </p>
-                <p className="mt-1 font-mono text-base font-bold text-emerald-950">
-                  {submissionNumber}
-                </p>
-              </div>
-              <div>
-                <p className="text-xs text-slate-500">PDF File</p>
-                <p className="mt-1 truncate text-sm font-semibold text-slate-900">
-                  {submittedPdfName} ({submittedPages} pages)
-                </p>
-              </div>
-              <div>
                 <p className="text-xs text-slate-500">Gram Panchayat / Village</p>
                 <p className="text-sm font-semibold text-slate-900">
                   {String(basic.gram_panchayat_name || "-")} ({String(basic.village_name || "-")})
@@ -437,8 +422,10 @@ export function PublicPortal() {
                 </p>
               </div>
               <div>
-                <p className="text-xs text-slate-500">Attached Media / Docs</p>
-                <p className="text-sm font-medium text-slate-800">{uploadedFiles.length}</p>
+                <p className="text-xs text-slate-500">Document Format</p>
+                <p className="text-sm font-medium text-slate-800">
+                  PDF ({submittedPages} {submittedPages === 1 ? "page" : "pages"})
+                </p>
               </div>
             </div>
 
@@ -491,35 +478,6 @@ export function PublicPortal() {
       />
 
       <main className="mx-auto max-w-7xl px-4 py-6 sm:px-6 lg:px-8">
-        {/* Hero / Info Banner */}
-        <div className="mb-6 rounded-2xl border border-emerald-200 bg-white p-5 shadow-xs">
-          <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
-            <div>
-              <h1 className="text-xl font-bold text-emerald-950 sm:text-2xl">
-                {t(UI_TEXT.portalTitle, lang)}
-              </h1>
-              <p className="mt-1 text-sm text-slate-600">{t(UI_TEXT.portalSubtitle, lang)}</p>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-2.5">
-              {submissionNumber && (
-                <div className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs">
-                  <span className="text-emerald-700">{t(UI_TEXT.submissionNumberLabel, lang)}: </span>
-                  <span className="font-mono font-bold text-emerald-950">{submissionNumber}</span>
-                </div>
-              )}
-              <button
-                type="button"
-                onClick={startNewForm}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
-              >
-                <RotateCcw className="h-3.5 w-3.5" />
-                {lang === "mr" ? "नवीन फॉर्म" : "Reset Form"}
-              </button>
-            </div>
-          </div>
-        </div>
-
         {/* Progress Bar */}
         <div className="mb-6 rounded-xl border border-emerald-200 bg-white p-4 shadow-xs">
           <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
@@ -961,9 +919,9 @@ function HeaderBar({
             <Landmark className="h-5 w-5" />
           </div>
           <div>
-            <p className="text-sm font-bold text-emerald-950 sm:text-base">
+            <h1 className="text-sm font-bold text-emerald-950 sm:text-base">
               {t(UI_TEXT.portalTitle, lang)}
-            </p>
+            </h1>
             <p className="hidden text-xs text-slate-500 sm:block">
               {t(UI_TEXT.portalSubtitle, lang)}
             </p>
@@ -979,12 +937,6 @@ function HeaderBar({
             <Globe className="h-3.5 w-3.5" />
             {t(UI_TEXT.languageToggleLabel, lang)}
           </button>
-          <Link
-            href="/admin"
-            className="rounded-lg bg-emerald-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-800"
-          >
-            {t(UI_TEXT.adminPortalLink, lang)}
-          </Link>
         </div>
       </div>
     </header>
